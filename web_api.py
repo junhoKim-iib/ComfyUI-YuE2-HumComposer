@@ -4,10 +4,12 @@ from fractions import Fraction
 from pathlib import Path
 import sys
 
-from .humcomposer.abc.editing import paint_interval, edit_chord, append_measure, add_voice
+from .humcomposer.abc.editing import paint_interval, edit_chord, append_measure, add_voice, name_implicit_vocal
+from .humcomposer.abc.parser import parse_abc
+from .humcomposer.abc.validation import YUE2_VOICES, require_valid
 from .nodes.score import _preview
 from .nodes.optional_audio import prepare_optional_audio
-from .humcomposer.i18n import normalize_locale, prepare_report_language
+from .humcomposer.i18n import normalize_locale, prepare_report_language, translate
 
 
 def _time(data, key):
@@ -23,24 +25,59 @@ def handle_score_request(data: dict) -> dict:
         raise ValueError('Expected an ABC string')
     abc = data['abc']
     action = data.get('action', 'preview')
+    locale = normalize_locale(data.get('locale'))
+    score = parse_abc(abc, polyphonic=True)
+    if action == 'preview':
+        return _preview(abc, locale, score=score, monophonic=True)
+    require_valid(score, monophonic=True, locale=locale)
     added_voice = None
-    if action in ('paint', 'add', 'move', 'erase'):
-        origin = (_time(data, 'oldOffset'), _time(data, 'oldDuration')) if action == 'move' else None
-        additive = data.get('additive', action == 'add')
+    if action in ('paint', 'add', 'move', 'move_between_measures', 'erase'):
+        origin = (_time(data, 'oldOffset'), _time(data, 'oldDuration')) if action in ('move', 'move_between_measures') else None
+        voice = data.get('voice')
+        measure = data.get('measure')
+        erase_pitch = data.get('erasePitch')
+        additive = data.get('additive', False)
         if not isinstance(additive, bool):
             raise ValueError('additive must be a boolean')
-        abc = paint_interval(abc, data.get('voice'), data.get('measure'), _time(data, 'offset'),
+        if action == 'add' or additive:
+            raise ValueError(translate('score.noLayeredNotes', locale))
+        if action == 'move_between_measures':
+            old_measure = data.get('oldMeasure')
+            if type(old_measure) is not int:
+                raise ValueError('Unknown source measure')
+            if old_measure != measure:
+                erased = paint_interval(abc, voice, old_measure, *origin, None, erase_pitch=erase_pitch)
+                if erased == abc and erase_pitch is not None:
+                    raise ValueError('The source note no longer exists')
+                abc = erased
+                origin = erase_pitch = None
+        abc = paint_interval(abc, voice, measure, _time(data, 'offset'),
                              _time(data, 'duration'), None if action == 'erase' else data.get('midi'), origin,
-                             additive=additive, erase_pitch=data.get('erasePitch'))
+                             erase_pitch=erase_pitch)
     elif action == 'chord':
-        abc = edit_chord(abc, data.get('voice'), data.get('measure'), _time(data, 'offset'), data.get('chord'))
+        voices = {voice.id for voice in score.voices}
+        chord = data.get('chord')
+        if not isinstance(chord, str):
+            raise ValueError('Expected a chord symbol')
+        if voices == {'Ins'} and chord:
+            abc, _ = add_voice(abc, 'Ins')
+        if voices != {'Ins'} or chord:
+            voice = '1' if voices == {'1'} else 'Vocal'
+            abc = edit_chord(abc, voice, data.get('measure'), _time(data, 'offset'), chord)
     elif action == 'append':
         abc = append_measure(abc)
     elif action == 'add_voice':
-        abc, added_voice = add_voice(abc, data.get('voice'), data.get('name', ''), data.get('clef', 'treble'))
-    elif action != 'preview':
+        if len(score.voices) >= len(YUE2_VOICES):
+            raise ValueError(translate('score.noAdditionalPart', locale))
+        voice = data.get('voice')
+        if voice == '1' and score.voices[0].id == '1':
+            abc, voice = name_implicit_vocal(score), 'Vocal'
+        abc, added_voice = add_voice(abc, voice, data.get('name', ''), data.get('clef', 'treble'))
+    else:
         raise ValueError('Unknown score action')
-    payload = _preview(abc, normalize_locale(data.get('locale')))
+    result = parse_abc(abc, polyphonic=True)
+    require_valid(result, monophonic=True, locale=locale)
+    payload = _preview(abc, locale, score=result)
     if added_voice:
         payload['addedVoice'] = added_voice
     return payload

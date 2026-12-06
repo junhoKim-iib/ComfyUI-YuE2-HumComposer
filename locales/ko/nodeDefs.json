@@ -241,6 +241,9 @@
             },
             "source_abc": {
                 "name": "입력 ABC"
+            },
+            "cot": {
+                "name": "생성 방식"
             }
         },
         "outputs": {

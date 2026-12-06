@@ -241,6 +241,9 @@
             },
             "source_abc": {
                 "name": "Input ABC"
+            },
+            "cot": {
+                "name": "Generation mode"
             }
         },
         "outputs": {

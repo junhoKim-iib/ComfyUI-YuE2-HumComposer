@@ -1,11 +1,12 @@
 """Exact interval edits that preserve other source spans and contexts."""
 from dataclasses import dataclass
 from fractions import Fraction
+import re
 
 from .model import Note, NoteStack, Rest, SourceSpan
 from .parser import parse_abc
 from .serializer import TextEdit, serialize, rewrite_measures
-from .validation import require_valid
+from .validation import YUE2_VOICES, require_valid
 
 
 @dataclass(frozen=True)
@@ -175,7 +176,11 @@ def edit_chord(abc: str, voice_id: str, measure: int, offset: Fraction, chord: s
     else:
         event = next(e for e in bar.events if isinstance(e, (Note, NoteStack, Rest)) and e.onset <= at < e.onset + e.duration)
         if at == event.onset:
-            edits = [TextEdit(type(event.span)(event.span.start, event.span.start), quoted)]
+            if isinstance(event, Rest) and event.span.text(abc).startswith('Z'):
+                rest = _token(None, event.duration, _unit_at(score, voice_id, at), False)
+                edits = [TextEdit(event.span, quoted + rest)]
+            else:
+                edits = [TextEdit(type(event.span)(event.span.start, event.span.start), quoted)]
         else:
             edits = []
             tones = _tones(voice)
@@ -212,6 +217,18 @@ def append_measure(abc: str) -> str:
     return result
 
 
+def name_implicit_vocal(score) -> str:
+    """Name a sole default ABC voice before adding the instrumental part."""
+    key = next(header for header in score.headers if header.field == 'K')
+    declarations = [header for header in score.headers if header.field == 'V' and header.value.split()[0] == '1']
+    edits = [TextEdit(header.span, re.sub(r'(^\[?V:[ \t]*)1(?=[ \t\]%]|$)', r'\g<1>Vocal',
+                                         header.span.text(score.source), count=1))
+             for header in declarations]
+    if not any(header.span.start < key.span.start for header in declarations):
+        edits.append(TextEdit(SourceSpan(key.span.start, key.span.start), 'V:Vocal\n'))
+    return serialize(score, edits)
+
+
 def add_voice(abc: str, source_voice: str, name: str = '', clef: str = 'treble') -> tuple[str, str]:
     if not isinstance(name, str) or len(name) > 64 or any(char in name for char in '"\\%\r\n'):
         raise ValueError('Part name must be at most 64 characters without quotes, escapes, percent signs or newlines')
@@ -223,7 +240,7 @@ def add_voice(abc: str, source_voice: str, name: str = '', clef: str = 'treble')
     ids = {voice.id for voice in score.voices}
     if len(ids) >= 16:
         raise ValueError('At most 16 parts are supported')
-    voice_id = next((candidate for candidate in ('Vocal', 'Ins') if candidate not in ids), None)
+    voice_id = next((candidate for candidate in YUE2_VOICES if candidate not in ids), None)
     if voice_id is None:
         number = 1
         while f'Part{number}' in ids:

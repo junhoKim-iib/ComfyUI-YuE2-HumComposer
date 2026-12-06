@@ -1,4 +1,5 @@
-import { msg, setContent, setTranslatedAttribute, translateTree, onLocaleChange, scoreMessages, t } from './i18n.mjs?v=20261119-i18n2';
+import { msg, setContent, setTranslatedAttribute, translateTree, onLocaleChange, scoreMessages } from './i18n.mjs?v=20261119-i18n2';
+import { createScorePlayback, scoreEnd } from './score_playback.mjs?v=20261119-i18n2';
 // Hand-drawn SVG notation for the existing HumComposer parser's dialect.
 const NS = "http://www.w3.org/2000/svg";
 const LEFT = 112;
@@ -8,7 +9,10 @@ const equal = (a, b) => a[0] === b[0] && a[1] === b[1];
 
 function svg(parent, tag, attrs = {}, text) {
     const element = document.createElementNS(NS, tag);
-    for (const [key, val] of Object.entries(attrs)) element.setAttribute(key, val);
+    for (const [key, val] of Object.entries(attrs)) {
+        if (val && typeof val === 'object' && val.key) setTranslatedAttribute(element, key, val);
+        else element.setAttribute(key, val);
+    }
     if (text !== undefined) setContent(element, text);
     parent?.append(element);
     return element;
@@ -115,7 +119,8 @@ function rest(parent, x, top, event) {
 function head(parent, x, y, event, top, measure) {
     const group = svg(parent, "g", { "data-kind": "note", "data-midi": event.midi,
         "data-step": event.step, "data-duration": (event.sourceDuration ?? event.duration).join("/"), "data-onset-x": x,
-        "data-measure": measure, "data-offset": (event.sourceOffset ?? event.offset).join("/") });
+        "data-measure": measure, "data-offset": (event.sourceOffset ?? event.offset).join("/"),
+        "data-playback-offset": event.offset.join("/") });
     svg(group, "title", {}, `MIDI ${event.midi} · ${event.duration.join("/")}`);
     for (let ledger = top - 10; ledger >= y - 1; ledger -= 10) line(group, x - 10, ledger, x + 10, ledger);
     for (let ledger = top + 50; ledger <= y + 1; ledger += 10) line(group, x - 10, ledger, x + 10, ledger);
@@ -182,7 +187,7 @@ function tie(parent, x1, y1, x2, y2, below) {
         fill: "none", stroke: "#18212b", "stroke-width": 1.5, "data-kind": "tie" });
 }
 
-export function layoutMeasure(voices, index, first) {
+export function layoutMeasure(voices, index, first, extraChords = []) {
     let prefix = first ? 75 : 8;
     const slots = new Map();
     for (const voice of voices) {
@@ -204,6 +209,12 @@ export function layoutMeasure(voices, index, first) {
             slots.set(time, slot);
         }
     }
+    for (const chord of extraChords) {
+        const time = value(chord.offset);
+        const slot = slots.get(time) ?? { time, before: 12, after: 26, context: 0 };
+        slot.after = Math.max(slot.after, chord.text.length * 7 + 8);
+        slots.set(time, slot);
+    }
     let width = prefix;
     const ticks = [...slots.values()].sort((a, b) => a.time - b.time);
     for (const slot of ticks) {
@@ -213,8 +224,9 @@ export function layoutMeasure(voices, index, first) {
     return { prefix, ticks, width: Math.max(180, width + 16) };
 }
 
-export function renderScore(payload, { voiceId = "all", page = 0, barsPerLine = 4 } = {}) {
+export function renderScore(payload, { voiceId = "all", page = 0, lineWidth = 960, editChords = false } = {}) {
     const voices = payload.voices.filter((v) => voiceId === "all" || v.id === voiceId);
+    const harmony = editChords && payload.voices.find(voice => voice.id === 'Vocal' || voice.id === '1');
     const total = Math.max(...voices.map((v) => v.measures.length), 0);
     const start = page * PAGE_BARS;
     const end = Math.min(total, start + PAGE_BARS);
@@ -222,17 +234,19 @@ export function renderScore(payload, { voiceId = "all", page = 0, barsPerLine = 
     for (let index = start; index < end;) {
         const bars = [];
         let width = LEFT + 30;
-        while (index < end && bars.length < barsPerLine) {
-            const layout = layoutMeasure(voices, index, !bars.length);
-            if (bars.length && width + layout.width > 1100) break;
+        while (index < end) {
+            const extraChords = harmony && !voices.includes(harmony) ?
+                harmony.measures[index]?.events.filter(event => event.kind === 'chord') : undefined;
+            const layout = layoutMeasure(voices, index, !bars.length, extraChords);
+            if (bars.length && width + layout.width > lineWidth) break;
             bars.push({ index, ...layout });
             width += layout.width;
             index++;
         }
         rows.push({ bars, width });
     }
-    const width = Math.max(960, ...rows.map((row) => row.width));
-    const root = svg(null, "svg", { xmlns: NS, role: "img", "aria-label": payload.title });
+    const width = Math.max(lineWidth, ...rows.map((row) => row.width));
+    const root = svg(null, "svg", { xmlns: NS, role: editChords ? "group" : "img", "aria-label": payload.title });
     root.scoreLayout = [];
     svg(root, "title", {}, payload.title);
     const background = svg(root, "rect", { width: "100%", height: "100%", fill: "white" });
@@ -276,6 +290,20 @@ export function renderScore(payload, { voiceId = "all", page = 0, barsPerLine = 
                 if (voice === voices[0]) {
                     text(group, layout.left + 2, chordY - 22, bar.index + 1, 10, { fill: "#6a7889" });
                     if (bar.section && bar.section !== previous?.section) text(group, layout.left + 28, chordY - 22, bar.section, 11, { fill: "#405f86" });
+                    if (editChords) {
+                        const chords = harmony?.measures[layout.index]?.events.filter(event => event.kind === 'chord') ?? [];
+                        const x = layout.xAt([layout.ticks[0].time, 1]) - 6;
+                        const area = svg(group, 'g', { 'data-chord-area': layout.index, role: 'button', tabindex: 0,
+                            'aria-label': msg('editor.addChordInBar', { measure: bar.index + 1 }) });
+                        svg(area, 'rect', { x, y: chordY - 17, width: layout.right - x - 1, height: 24, rx: 4, fill: 'transparent' });
+                        if (!chords.length) text(area, x + 2, chordY, '+', 13, { fill: '#546579' });
+                        for (const chord of chords) {
+                            text(group, layout.xAt(chord.offset) - 5, chordY, chord.text, 13, {
+                                'font-weight': 600, 'data-chord': layout.index, 'data-offset': chord.offset.join('/'),
+                                role: 'button', tabindex: 0, 'aria-label': msg('editor.editChordSymbol', { chord: chord.text }),
+                            });
+                        }
+                    }
                 }
                 let contextX = layout.left + 9;
                 if (!barIndex) {
@@ -294,7 +322,10 @@ export function renderScore(payload, { voiceId = "all", page = 0, barsPerLine = 
                 const beatLength = (bar.meter[0] > 3 && bar.meter[0] % 3 === 0 ? 3 : 1) / bar.meter[1];
                 for (const event of bar.events) {
                     const x = layout.xAt(event.offset);
-                    if (event.kind === "chord") { text(group, x - 5, chordY, event.text, 13, { "font-weight": 600 }); continue; }
+                    if (event.kind === "chord") {
+                        if (!editChords) text(group, x - 5, chordY, event.text, 13, { "font-weight": 600 });
+                        continue;
+                    }
                     if (event.kind === "tempo") { text(group, x, top + maxY + 35, event.text, 10); continue; }
                     if (event.kind === "key") {
                         flush();
@@ -309,6 +340,7 @@ export function renderScore(payload, { voiceId = "all", page = 0, barsPerLine = 
                     if (event.kind === "rest") {
                         const restGroup = svg(group, "g", { "data-kind": "rest", "data-measure": layout.index,
                             "data-offset": (event.sourceOffset ?? event.offset).join("/"),
+                            "data-playback-offset": event.offset.join("/"),
                             "data-duration": (event.sourceDuration ?? event.duration).join("/") });
                         rest(restGroup, event.fullRest ? (layout.left + layout.prefix + layout.right) / 2 : x, top, event);
                     }
@@ -358,13 +390,13 @@ export function renderScore(payload, { voiceId = "all", page = 0, barsPerLine = 
     return root;
 }
 
-export function createScoreView({ onSelect, onSeek, seekGrid = () => 16 } = {}) {
+export function createScoreView({ editorTools, onSelect, onSeek, onChord, seekGrid = () => 16, initialZoom = 1, playable = false, onPlaybackChange } = {}) {
     const element = document.createElement("div");
     element.style.cssText = "width:100%;height:100%;min-height:320px";
     const shadow = element.attachShadow({ mode: "open" });
     const stylesheet = document.createElement("link");
     stylesheet.rel = "stylesheet";
-    stylesheet.href = new URL("./score.css", import.meta.url).href;
+    stylesheet.href = new URL("./score.css?v=20261206-shared-editor", import.meta.url).href;
     shadow.append(stylesheet);
     function html(tag, parent, content, className) {
         const item = document.createElement(tag);
@@ -374,28 +406,25 @@ export function createScoreView({ onSelect, onSeek, seekGrid = () => 16 } = {}) 
         return item;
     }
     const viewer = html("div", shadow, undefined, "viewer");
+    viewer.toggleAttribute('data-editor-view', Boolean(editorTools));
     const toolbar = html("div", viewer, undefined, "toolbar");
     html("strong", toolbar, msg('viewer.staff'));
+    const transport = playable ? createScorePlayback() : undefined;
+    const playButton = transport ? html("button", toolbar, msg('editor.play')) : undefined;
     const batches = html("select", toolbar);
     setTranslatedAttribute(batches, "aria-label", msg('viewer.results'));
     batches.hidden = true;
     const voices = html("select", toolbar);
     setTranslatedAttribute(voices, "aria-label", msg('viewer.voice'));
-    const measures = html("select", toolbar);
-    setTranslatedAttribute(measures, "aria-label", msg('viewer.barsPerLine'));
-    for (const count of [2, 4, 8]) {
-        const option = html("option", measures, msg('viewer.barCount', { count }));
-        option.value = count;
-    }
-    measures.value = "4";
-    const minus = html("button", toolbar, "−");
+    const notationTools = html("div", editorTools ?? toolbar, undefined, "notation-tools");
+    const minus = html("button", notationTools, "−");
     setTranslatedAttribute(minus, "aria-label", msg('viewer.zoomOut'));
-    const zoomText = html("span", toolbar, "100%");
-    const plus = html("button", toolbar, "+");
+    const zoomText = html("span", notationTools, "100%");
+    const plus = html("button", notationTools, "+");
     setTranslatedAttribute(plus, "aria-label", msg('viewer.zoomIn'));
-    const saveSvg = html("button", toolbar, msg('viewer.saveSvg'));
+    const saveSvg = html("button", notationTools, msg('viewer.saveSvg'));
     setTranslatedAttribute(saveSvg, 'title', msg('viewer.saveSvgHint'));
-    const saveAbc = html("button", toolbar, msg('viewer.saveAbc'));
+    const saveAbc = html("button", notationTools, msg('viewer.saveAbc'));
     const status = html("div", viewer, msg('viewer.empty'), "status");
     status.setAttribute("role", "status");
     const details = html("details", viewer);
@@ -408,13 +437,46 @@ export function createScoreView({ onSelect, onSeek, seekGrid = () => 16 } = {}) 
     const previous = html("button", pager, msg('common.previous'));
     const pageText = html("span", pager, "0 / 0");
     const next = html("button", pager, msg('common.next'));
+    const chordForm = onChord ? html('form', viewer, undefined, 'chord-editor') : undefined;
+    let closeChord = () => {};
+    let openChord;
+    if (chordForm) {
+        chordForm.setAttribute('popover', 'auto');
+        const label = html('label', chordForm);
+        html('span', label, msg('editor.chord'));
+        const input = html('input', label);
+        input.maxLength = 128;
+        input.placeholder = 'C, Am7…';
+        html('button', chordForm, msg('editor.saveChord'));
+        const remove = html('button', chordForm, msg('editor.removeChord'));
+        remove.type = 'button';
+        let target;
+        closeChord = () => {
+            if (chordForm.matches(':popover-open')) chordForm.hidePopover();
+        };
+        openChord = ({ measure, offset, chord, x, y }) => {
+            target = { measure, offset };
+            input.value = chord;
+            remove.hidden = !chord;
+            chordForm.showPopover();
+            chordForm.style.left = `${Math.max(8, Math.min(x, innerWidth - chordForm.offsetWidth - 8))}px`;
+            chordForm.style.top = `${Math.max(8, y + chordForm.offsetHeight + 8 < innerHeight ? y : y - chordForm.offsetHeight - 18)}px`;
+            input.focus({ preventScroll: true });
+            input.select();
+        };
+        const submitChord = chord => { closeChord(); onChord({ ...target, chord }); };
+        chordForm.addEventListener('submit', event => { event.preventDefault(); submitChord(input.value.trim()); });
+        remove.addEventListener('click', () => submitChord(''));
+    }
     let payloads = [];
     let payload;
     let page = 0;
-    let zoom = 1;
+    let zoom = initialZoom;
     let currentSvg;
+    let viewportWidth = 0;
     let selection;
     let playhead;
+    let playing = false;
     let followSuspendedUntil = 0;
     const urls = new Set();
 
@@ -427,31 +489,56 @@ export function createScoreView({ onSelect, onSeek, seekGrid = () => 16 } = {}) 
             note.toggleAttribute('data-selected', Boolean(active));
         }
     }
-    if (onSelect || onSeek) {
+    const seek = onSeek ?? (playable ? seekPlayback : undefined);
+    function positionAt(region, x) {
+        const points = region.points;
+        const right = points.findIndex(point => point.x >= x);
+        if (right === -1) return region.duration;
+        if (right === 0) return points[0].at;
+        const left = points[right - 1], next = points[right];
+        return left.at + (next.at - left.at) * (x - left.x) / (next.x - left.x);
+    }
+    function svgPosition(event) {
+        const point = currentSvg.createSVGPoint(); point.x = event.clientX; point.y = event.clientY;
+        return point.matrixTransform(currentSvg.getScreenCTM().inverse());
+    }
+    function editChordAt(target, pointer) {
+        const symbol = target.hasAttribute('data-chord');
+        const measure = Number(symbol ? target.dataset.chord : target.dataset.chordArea);
+        const voice = target.closest('[data-voice]').dataset.voice;
+        const region = currentSvg.scoreLayout.find(area => area.voice === voice && area.measure === measure);
+        const unit = seekGrid();
+        const tick = pointer ? Math.round(positionAt(region, svgPosition(pointer).x) * unit) : 0;
+        const offset = symbol ? target.dataset.offset.split('/').map(Number) :
+            [Math.max(0, Math.min(Math.ceil(region.duration * unit) - 1, tick)), unit];
+        const rect = target.getBoundingClientRect();
+        openChord({ measure, offset, chord: symbol ? target.textContent : '', x: pointer?.clientX ?? rect.left, y: rect.bottom + 4 });
+    }
+    if (onSelect || seek) {
         paper.classList.add('editable');
         paper.addEventListener('click', (event) => {
+            const chord = event.target.closest('[data-chord],[data-chord-area]');
+            if (chord) { editChordAt(chord, event); return; }
             const target = event.target.closest('[data-kind="note"],[data-kind="rest"]');
             if (!target) {
-                if (!onSeek || !currentSvg) return;
-                const point = currentSvg.createSVGPoint(); point.x = event.clientX; point.y = event.clientY;
-                const local = point.matrixTransform(currentSvg.getScreenCTM().inverse());
+                if (!seek || !currentSvg) return;
+                const local = svgPosition(event);
                 const region = currentSvg.scoreLayout.find(area => local.y >= area.top - 30 && local.y <= area.bottom + 20 &&
                     local.x >= area.points[0].x - 35 && local.x <= area.points.at(-1).x + 4);
                 if (!region) return;
-                const points = region.points;
-                const right = points.findIndex(p => p.x >= local.x);
-                let at = right === -1 ? region.duration : points[0].at;
-                if (right > 0) {
-                    const left = points[right - 1], next = points[right];
-                    at = left.at + (next.at - left.at) * (local.x - left.x) / (next.x - left.x);
-                }
+                const at = positionAt(region, local.x);
                 const unit = seekGrid();
-                onSeek({ voice: region.voice, measure: region.measure,
+                seek({ voice: region.voice, measure: region.measure,
                     offset: Math.max(0, Math.min(region.duration, Math.round(at * unit) / unit)) });
                 return;
             }
-            selection = { voice: target.closest('[data-voice]').getAttribute('data-voice'),
-                measure: Number(target.getAttribute('data-measure')),
+            const voice = target.closest('[data-voice]').getAttribute('data-voice');
+            const measure = Number(target.getAttribute('data-measure'));
+            if (playable && !onSelect) {
+                seek({ voice, measure, offset: value(target.getAttribute('data-playback-offset').split('/').map(Number)) });
+                return;
+            }
+            selection = { voice, measure,
                 offset: target.getAttribute('data-offset').split('/').map(Number),
                 duration: target.getAttribute('data-duration').split('/').map(Number),
                 midi: target.hasAttribute('data-midi') ? Number(target.getAttribute('data-midi')) : null };
@@ -459,6 +546,12 @@ export function createScoreView({ onSelect, onSeek, seekGrid = () => 16 } = {}) 
             onSelect?.(selection);
         });
     }
+    if (onChord) paper.addEventListener('keydown', event => {
+        const target = event.target.closest('[data-chord],[data-chord-area]');
+        if (!target || (event.key !== 'Enter' && event.key !== ' ')) return;
+        event.preventDefault();
+        editChordAt(target);
+    });
 
     function showPlayhead(follow = false) {
         follow &&= performance.now() >= followSuspendedUntil;
@@ -492,10 +585,12 @@ export function createScoreView({ onSelect, onSeek, seekGrid = () => 16 } = {}) 
     }
 
     function draw() {
+        closeChord();
         paper.replaceChildren();
         currentSvg = null;
         const valid = payload && !payload.error;
-        voices.disabled = measures.disabled = minus.disabled = plus.disabled = !valid;
+        if (playButton) playButton.disabled = true;
+        voices.disabled = minus.disabled = plus.disabled = !valid;
         saveAbc.disabled = !payload?.source;
         previous.disabled = next.disabled = saveSvg.disabled = true;
         setContent(pageText, "0 / 0");
@@ -510,23 +605,30 @@ export function createScoreView({ onSelect, onSeek, seekGrid = () => 16 } = {}) 
         const pages = Math.ceil(total / PAGE_BARS);
         page = Math.max(0, Math.min(page, pages - 1));
         try {
-            currentSvg = renderScore(payload, { voiceId: voices.value, page, barsPerLine: Number(measures.value) });
+            viewportWidth = availableWidth() || viewportWidth;
+            // Fit measures in notation units, then scale those units to the chosen zoom.
+            const lineWidth = viewportWidth ? Math.floor(viewportWidth / zoom) : 960;
+            const editChords = Boolean(onChord) && !payload.messages?.some(message => message.startsWith('ERROR'));
+            currentSvg = renderScore(payload, { voiceId: voices.value, page, lineWidth, editChords });
             paper.append(currentSvg);
+            paper.style.width = `${Number(currentSvg.getAttribute('width')) * zoom}px`;
             highlight();
             showPlayhead();
-            paper.style.width = `${zoom * 100}%`;
             zoomText.textContent = `${Math.round(zoom * 100)}%`;
             setContent(pageText, msg('viewer.page', { page: page + 1, pages, start: page * PAGE_BARS + 1, end: Math.min(total, (page + 1) * PAGE_BARS), total }));
             previous.disabled = page === 0;
             next.disabled = page + 1 >= pages;
             saveSvg.disabled = false;
+            if (playButton) playButton.disabled = payload.messages?.some(message => message.startsWith('ERROR')) ?? false;
         } catch (error) {
             status.classList.add("error");
             setContent(status, msg('viewer.error', { error: error.message }));
         }
     }
 
-    function selectResult() {
+    function selectResult(voiceFilter) {
+        stopPlayback();
+        playhead = undefined;
         payload = payloads[Number(batches.value) || 0];
         page = 0;
         voices.replaceChildren();
@@ -534,8 +636,63 @@ export function createScoreView({ onSelect, onSeek, seekGrid = () => 16 } = {}) 
             if (payload.aligned) html("option", voices, msg('viewer.allVoices')).value = "all";
             for (const voice of payload.voices) html("option", voices, voice.name).value = voice.id;
         }
+        if (Array.from(voices.options).some(option => option.value === voiceFilter)) voices.value = voiceFilter;
         draw();
     }
+
+    function stopPlayback() {
+        if (!playing) return;
+        const at = transport.position();
+        if (at !== undefined) playhead.at = at;
+        transport.stop();
+        playing = false;
+        setContent(playButton, msg('editor.play'));
+        setContent(status, msg('viewer.ready'));
+        showPlayhead();
+        onPlaybackChange?.(false);
+    }
+
+    function startPlayback() {
+        const voiceId = voices.value === 'all' ? undefined : voices.value;
+        const part = payload.voices.find(voice => voice.id === voiceId) ?? payload.voices[0];
+        const end = scoreEnd(voiceId ? [part] : payload.voices);
+        const from = playhead && playhead.at < end - 1e-8 ? playhead.at : 0;
+        const voice = voiceId ?? playhead?.voice ?? part.id;
+        const wasPlaying = playing;
+        playhead = { at: from, voice };
+        playing = true;
+        followSuspendedUntil = 0;
+        setContent(playButton, msg('editor.stop'));
+        status.classList.remove('error');
+        setContent(status, msg(voiceId ? 'editor.playingSelected' : 'editor.playingAll'));
+        if (!wasPlaying) onPlaybackChange?.(true);
+        void transport.play({
+            score: payload, from, voiceId, referencePart: part,
+            onPosition(at) { playhead = { at, voice }; showPlayhead(true); },
+            onEnd(at) { playhead = { at, voice }; stopPlayback(); },
+            onError(error) {
+                stopPlayback();
+                status.classList.add('error');
+                setContent(status, msg('editor.playbackError', { error: error.message }));
+            },
+        });
+    }
+
+    function seekPlayback({ voice, measure, offset }) {
+        if (playButton.disabled) return;
+        const part = payload.voices.find(item => item.id === voice);
+        const at = value(part.measures[measure].onset) + offset;
+        if (playing && at >= scoreEnd(voices.value === 'all' ? payload.voices : [part]) - 1e-8) stopPlayback();
+        playhead = { at, voice };
+        followSuspendedUntil = 0;
+        showPlayhead(true);
+        if (playing) startPlayback();
+    }
+
+    playButton?.addEventListener('click', () => {
+        if (playing) stopPlayback();
+        else if (!playButton.disabled) startPlayback();
+    });
 
     function download(content, type, filename) {
         const url = URL.createObjectURL(new Blob([content], { type }));
@@ -547,9 +704,8 @@ export function createScoreView({ onSelect, onSeek, seekGrid = () => 16 } = {}) 
         anchor.remove();
         setTimeout(() => { URL.revokeObjectURL(url); urls.delete(url); }, 1000);
     }
-    batches.addEventListener("change", selectResult);
-    voices.addEventListener("change", () => { page = 0; viewport.scrollTop = 0; draw(); });
-    measures.addEventListener("change", draw);
+    batches.addEventListener("change", () => selectResult());
+    voices.addEventListener("change", () => { stopPlayback(); draw(); });
     previous.addEventListener("click", () => { followSuspendedUntil = performance.now() + 2000; page--; viewport.scrollTop = 0; draw(); });
     next.addEventListener("click", () => { followSuspendedUntil = performance.now() + 2000; page++; viewport.scrollTop = 0; draw(); });
     for (const event of ['wheel', 'pointerdown']) viewport.addEventListener(event, () => { followSuspendedUntil = performance.now() + 2000; }, { passive: true });
@@ -557,30 +713,56 @@ export function createScoreView({ onSelect, onSeek, seekGrid = () => 16 } = {}) 
     plus.addEventListener("click", () => { zoom = Math.min(3, zoom + .25); draw(); });
     saveSvg.addEventListener("click", () => {
         const copy = currentSvg.cloneNode(true); copy.querySelector('[data-playhead]')?.remove();
+        for (const area of copy.querySelectorAll('[data-chord-area]')) area.remove();
+        for (const symbol of copy.querySelectorAll('[data-chord]')) {
+            for (const name of ['data-chord', 'data-offset', 'role', 'tabindex', 'aria-label']) symbol.removeAttribute(name);
+        }
+        copy.setAttribute('role', 'img');
         download(new XMLSerializer().serializeToString(copy), "image/svg+xml;charset=utf-8", `yue2-score-page-${page + 1}.svg`);
     });
     saveAbc.addEventListener("click", () => download(payload.source, "text/plain;charset=utf-8", "yue2-score.abc"));
     // Consume score interactions so canvas dragging/shortcuts do not steal them.
     for (const type of ["pointerdown", "keydown", "wheel"]) element.addEventListener(type, (event) => event.stopPropagation());
+    function availableWidth() {
+        const styles = getComputedStyle(viewport);
+        const padding = parseFloat(styles.paddingInlineStart) + parseFloat(styles.paddingInlineEnd);
+        return Math.max(0, Math.floor(viewport.clientWidth - padding));
+    }
+    const viewportResize = new ResizeObserver(() => {
+        const width = availableWidth();
+        if (width && width !== viewportWidth) {
+            viewportWidth = width;
+            if (payload) draw();
+        }
+    });
+    viewportResize.observe(viewport);
     draw();
     const unsubscribeLocale = onLocaleChange(() => { translateTree(shadow); draw(); });
     return {
         element,
-        update(results, { preserveState = false } = {}) {
+        stopPlayback,
+        update(results, { preserveState = false, voiceFilter } = {}) {
             if (preserveState && payloads.length === results.length && payloads.every((item, index) =>
                 item?.source === results[index]?.source && item?.error === results[index]?.error)) return;
             payloads = results;
             batches.replaceChildren();
             results.forEach((result, index) => { html("option", batches, msg('viewer.result', { index: index + 1 })).value = index; });
             batches.hidden = results.length < 2;
-            selectResult();
+            selectResult(voiceFilter);
+        },
+        setVoiceFilter(voice) {
+            if (!Array.from(voices.options).some(option => option.value === voice)) return;
+            voices.value = voice;
+            draw();
         },
         focus(nextSelection) {
             selection = nextSelection;
             if (payload?.voices && selection) {
-                page = Math.floor(selection.measure / PAGE_BARS);
-                if (voices.value !== 'all') voices.value = selection.voice;
-                draw();
+                const targetPage = Math.floor(selection.measure / PAGE_BARS);
+                const targetVoice = editorTools || voices.value === 'all' ? voices.value : selection.voice;
+                if (page !== targetPage || voices.value !== targetVoice) {
+                    page = targetPage; voices.value = targetVoice; draw();
+                } else highlight();
             } else highlight();
         },
         setPlayhead(at, { voice, follow = false, force = false } = {}) {
@@ -589,6 +771,9 @@ export function createScoreView({ onSelect, onSeek, seekGrid = () => 16 } = {}) 
             showPlayhead(follow);
         },
         destroy() {
+            stopPlayback();
+            transport?.destroy();
+            viewportResize.disconnect();
             unsubscribeLocale();
             for (const url of urls) URL.revokeObjectURL(url);
             urls.clear();

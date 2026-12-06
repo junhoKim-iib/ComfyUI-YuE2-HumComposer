@@ -10,6 +10,23 @@ const retainedViews = new Map();
 const viewTokens = new WeakMap();
 let localeTransitionUntil = 0;
 
+export async function requestScore(data, signal) {
+    const response = await api.fetchApi('/humcomposer/score', { method: 'POST', signal,
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...data, locale: getLocale() }) });
+    if (response.status === 404) throw new Error(t('editor.apiMissing'));
+    const payload = await response.json();
+    if (!response.ok || payload.error) throw new Error(payload.error ?? `HTTP ${response.status}`);
+    return payload;
+}
+
+function updateScoreOutputs(graph, outputs, graphIsRoot = true) {
+    for (const node of graph.nodes ?? []) {
+        const id = graphIsRoot ? String(node.id) : `${graph.id}:${node.id}`;
+        if (outputs[id]?.editor) views.get(node)?.update(outputs[id].editor);
+        if (node.subgraph) updateScoreOutputs(node.subgraph, outputs, false);
+    }
+}
+
 function releaseRetainedView(token) {
     const entry = retainedViews.get(token);
     if (!entry) return;
@@ -81,14 +98,7 @@ app.registerExtension({
             let view = createScoreEditor({
                 initialAbc: abc.value,
                 ...callbacks,
-                request: async (data, signal) => {
-                    const response = await api.fetchApi('/humcomposer/score', { method: 'POST', signal,
-                        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...data, locale: getLocale() }) });
-                    if (response.status === 404) throw new Error(t('editor.apiMissing'));
-                    const payload = await response.json();
-                    if (!response.ok || payload.error) throw new Error(payload.error ?? `HTTP ${response.status}`);
-                    return payload;
-                },
+                request: requestScore,
             });
             views.set(this, view);
             const host = document.createElement('div');
@@ -148,9 +158,6 @@ app.registerExtension({
         };
     },
     onNodeOutputsUpdated(outputs) {
-        for (const [id, output] of Object.entries(outputs)) {
-            const node = app.graph?.getNodeById(id);
-            if (node && output.editor) views.get(node)?.update(output.editor);
-        }
+        if (app.isGraphReady) updateScoreOutputs(app.rootGraph, outputs);
     },
 });

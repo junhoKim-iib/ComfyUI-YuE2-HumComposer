@@ -70,12 +70,13 @@ def _voice_metadata(score, voice_id: str) -> tuple[str, str]:
     return name, clef
 
 
-def _preview(abc: str, locale: str = 'en') -> dict:
-    score = parse_abc(abc, polyphonic=True)
+def _preview(abc: str, locale: str = 'en', *, score=None, monophonic=False) -> dict:
+    if score is None:
+        score = parse_abc(abc, polyphonic=True)
     if not any(voice.measures for voice in score.voices):
         raise ValueError('No musical events found')
     messages = [f'{issue.severity.upper()} [{issue.code}] {issue.message}'
-                for issue in validate_score(score) if issue.code != 'missing_sections']
+                for issue in validate_score(score, monophonic=monophonic, locale=locale) if issue.code != 'missing_sections']
     message_details = [None] * len(messages)
     voices = []
     fractional_rhythm = False

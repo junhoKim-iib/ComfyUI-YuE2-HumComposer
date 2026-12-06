@@ -1,6 +1,6 @@
 from ..humcomposer.i18n import report_inputs, report_locale
 from ..humcomposer.abc.parser import parse_abc
-from ..humcomposer.abc.validation import require_valid
+from ..humcomposer.abc.validation import require_cot_score, require_valid
 from .score import _preview
 from .analyze import CATEGORY
 
@@ -20,11 +20,18 @@ class ABCScoreEditor:
         return report_inputs({'required': {
             'abc': ('STRING', {'default': EMPTY_SCORE, 'multiline': True}),
             'follow_input': ('BOOLEAN', {'default': True, 'label_on': 'Use input ABC', 'label_off': 'Use draft'}),
-        }, 'optional': {'source_abc': ('STRING', {'forceInput': True})}})
+        }, 'optional': {
+            'source_abc': ('STRING', {'forceInput': True}),
+            'cot': ('STRING', {'forceInput': True}),
+        }})
 
-    def edit(self, abc: str, follow_input: bool = True, source_abc: str = '', extra_pnginfo=None, unique_id=None, report_language=None) -> dict:
+    def edit(self, abc: str, follow_input: bool = True, source_abc: str = '', extra_pnginfo=None, unique_id=None, report_language=None, cot=None) -> dict:
         output = source_abc if follow_input and source_abc else abc
-        require_valid(parse_abc(output, polyphonic=True))
-        payload = _preview(output, report_locale(extra_pnginfo, unique_id, report_language))
+        score = parse_abc(output, polyphonic=True)
+        locale = report_locale(extra_pnginfo, unique_id, report_language)
+        require_valid(score, monophonic=True, locale=locale)
+        if cot is not None:
+            require_cot_score(score, cot)
+        payload = _preview(output, locale, score=score)
         payload.update(inputSource=source_abc, followInput=follow_input)
         return {'ui': {'editor': [payload]}, 'result': (output,)}

@@ -3,7 +3,10 @@ from dataclasses import dataclass
 import re
 
 from ..i18n import translate
-from .model import Score, SourceSpan, Note, NoteStack
+from .model import ChordSymbol, Score, SourceSpan, Note, NoteStack
+
+
+YUE2_VOICES = ('Vocal', 'Ins')
 
 
 @dataclass(frozen=True)
@@ -14,7 +17,8 @@ class ValidationIssue:
     span: SourceSpan | None = None
 
 
-def validate_score(score: Score, *, native: bool = False) -> tuple[ValidationIssue, ...]:
+def validate_score(score: Score, *, native: bool = False, monophonic: bool = False,
+                   locale: str = 'en') -> tuple[ValidationIssue, ...]:
     issues = []
     def error(code: str, message: str, span: SourceSpan | None = None) -> None:
         issues.append(ValidationIssue("error", code, message, span))
@@ -22,11 +26,17 @@ def validate_score(score: Score, *, native: bool = False) -> tuple[ValidationIss
         error("missing_music", "No musical events found")
     if not score.sections or all(s.name == "unsectioned" for s in score.sections):
         issues.append(ValidationIssue("warning", "missing_sections", "No named sections; anchors need section comments"))
-    if native and not {"Vocal", "Ins"}.issubset({v.id for v in score.voices}):
+    voice_ids = {voice.id for voice in score.voices}
+    if native and not set(YUE2_VOICES).issubset(voice_ids):
         error("missing_voices", "Native song requires Vocal and Ins voices")
-    if native and len(score.voices) > 2:
-        issues.append(ValidationIssue('warning', 'additional_voices',
-                      'Additional parts are preserved in ABC; native model reproduction has not been verified'))
+    restrict_voices = native or monophonic
+    implicit_vocal = not native and voice_ids == {'1'}
+    if restrict_voices and not implicit_vocal:
+        for voice in score.voices:
+            if voice.id not in YUE2_VOICES:
+                first_bar = next(iter(voice.measures), None)
+                error('unsupported_voice', translate('score.unsupportedVoice', locale, voice=voice.id),
+                      first_bar.span if first_bar else None)
     if native:
         fields = {h.field for h in score.headers}
         for field in ('X','T','Q'):
@@ -38,14 +48,17 @@ def validate_score(score: Score, *, native: bool = False) -> tuple[ValidationIss
             if bar.duration != bar.meter.duration:
                 error("bar_duration", f"{voice.id} bar {bar.index + 1}: {bar.duration}, expected {bar.meter.duration}", bar.span)
             for event in bar.events:
-                if hasattr(event, 'text') and native:
+                if isinstance(event, ChordSymbol) and restrict_voices:
                     if not re.fullmatch(r'[A-G](?:##|bb|#|b)?(?:m\(maj7\)|7sus4|m7b5|maj7|dim7|dim|aug|sus4|sus2|m7|m6|m|7|6)?(?:/[A-G](?:##|bb|#|b)?)?',event.text):
                         error('unsupported_chord',f'Unsupported native chord {event.text!r}',event.span)
-                    if voice.id != 'Vocal':
+                    if voice.id != 'Vocal' and not implicit_vocal:
                         error('chord_voice','Native chords must be in Vocal voice',event.span)
                 if hasattr(event, "duration") and event.duration <= 0:
                     error("invalid_duration", "Event duration must be positive", event.span)
                 if isinstance(event, (Note, NoteStack)):
+                    if restrict_voices and isinstance(event, NoteStack):
+                        error('polyphonic_melody', translate('score.polyphonicMelody', locale,
+                              voice=voice.id, measure=bar.index + 1), event.span)
                     notes = event.notes if isinstance(event, NoteStack) else (event,)
                     continued = {note.midi for note in notes if note.tie_from_previous}
                     if continued != set(pending):
@@ -97,7 +110,19 @@ def format_validation(issues: tuple[ValidationIssue, ...], locale: str = 'en') -
         f"\n{issue.severity.upper()} [{issue.code}] {issue.message}" for issue in issues)
 
 
-def require_valid(score: Score, *, native: bool = False) -> None:
-    issues = validate_score(score, native=native)
+def require_valid(score: Score, *, native: bool = False, monophonic: bool = False,
+                  locale: str = 'en') -> None:
+    issues = validate_score(score, native=native, monophonic=monophonic, locale=locale)
     if any(issue.severity == "error" for issue in issues):
-        raise ValueError(format_validation(issues))
+        raise ValueError(format_validation(issues, locale))
+
+
+def contains_chords(score: Score) -> bool:
+    return any(bar.chords for voice in score.voices for bar in voice.measures)
+
+
+def require_cot_score(score: Score, cot: str) -> None:
+    if cot == 'off':
+        raise ValueError('Off mode generates directly from style and lyrics. Select full or melody to use a score.')
+    if cot == 'melody' and contains_chords(score):
+        raise ValueError('Melody mode requires ABC without chord symbols. Use full mode to keep the chord progression.')

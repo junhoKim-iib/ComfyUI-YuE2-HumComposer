@@ -1,5 +1,7 @@
-import { msg, setContent, setTranslatedAttribute, translateTree, onLocaleChange, scoreMessages, t } from './i18n.mjs?v=20261119-i18n2';
+import { getLocale, msg, setContent, setTranslatedAttribute, translateTree, onLocaleChange } from './i18n.mjs?v=20261119-i18n2';
 import { createScoreView } from './score_renderer.mjs?v=20261119-i18n2';
+import { createScorePlayback, scoreEnd as playbackEnd } from './score_playback.mjs?v=20261119-i18n2';
+export { playbackClock, playbackTimeline } from './score_playback.mjs?v=20261119-i18n2';
 
 const NS = 'http://www.w3.org/2000/svg';
 const value = (n) => n[0] / n[1];
@@ -9,80 +11,17 @@ const add = (a, b) => ratio(a[0] * b[1] + b[0] * a[1], a[1] * b[1]);
 const names = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
 const pitchName = (midi) => names[midi % 12] + (Math.floor(midi / 12) - 1);
 const computerKeys = 'awsedftgyhujk';
-
-export function playbackClock(part, tempo) {
-    const tempoRate = (text) => {
-        const match = text?.match(/^([\d/]+) = ([\d/]+)$/);
-        if (!match) return 60 / (104 / 4);
-        const parse = (s) => { const [n, d = 1] = s.split('/').map(Number); return n / d; };
-        return 60 / (parse(match[1]) * parse(match[2]));
-    };
-    const changes = [{ at: 0, rate: tempoRate(tempo) }];
-    for (const bar of part.measures) for (const event of bar.events) {
-        if (event.kind === 'tempo') changes.push({ at: value(bar.onset) + value(event.offset), rate: tempoRate(event.text) });
-    }
-    changes.sort((a, b) => a.at - b.at);
-    const segments = [];
-    for (const change of changes) {
-        const previous = segments.at(-1);
-        if (previous?.at === change.at) { previous.rate = change.rate; continue; }
-        segments.push({ ...change, time: previous ? previous.time + (change.at - previous.at) * previous.rate : 0 });
-    }
-    const segmentAt = (at, field) => {
-        let low = 0, high = segments.length;
-        while (low + 1 < high) {
-            const mid = Math.floor((low + high) / 2);
-            if (segments[mid][field] <= at) low = mid; else high = mid;
-        }
-        return segments[low];
-    };
-    return {
-        secondsAt(at) { const segment = segmentAt(at, 'at'); return segment.time + (at - segment.at) * segment.rate; },
-        positionAt(seconds) { const segment = segmentAt(seconds, 'time'); return segment.at + (seconds - segment.time) / segment.rate; },
-    };
-}
-
-export function playbackTimeline(score, start = [0, 1], voiceId) {
-    const origin = value(start);
-    const notes = [];
-    let duration = 0;
-    for (const part of score.voices.filter((voice) => !voiceId || voice.id === voiceId)) {
-        const { secondsAt } = playbackClock(part, score.tempo);
-        const tones = [];
-        const tied = new Map();
-        let end = 0;
-        for (const bar of part.measures) {
-            end = Math.max(end, value(bar.onset) + value(bar.duration));
-            for (const event of bar.events) {
-                const at = value(bar.onset) + value(event.offset);
-                if (event.kind !== 'note') continue;
-                const previous = tied.get(event.midi);
-                let tone;
-                if (event.tieIn && previous && Math.abs(previous.end - at) < 1e-8) {
-                    tone = previous; tone.end = at + value(event.duration);
-                } else {
-                    tone = { midi: event.midi, start: at, end: at + value(event.duration) };
-                    tones.push(tone);
-                }
-                if (event.tieOut) tied.set(event.midi, tone);
-                else tied.delete(event.midi);
-            }
-        }
-        const offset = secondsAt(origin);
-        duration = Math.max(duration, secondsAt(end) - offset);
-        for (const tone of tones) {
-            if (tone.end <= origin) continue;
-            const at = secondsAt(Math.max(origin, tone.start));
-            notes.push({ midi: tone.midi, start: at - offset, duration: secondsAt(tone.end) - at });
-        }
-    }
-    notes.sort((a, b) => a.start - b.start || a.midi - b.midi);
-    return { notes, duration };
-}
+const computerKeyCenter = (computerKeys.indexOf('f') + computerKeys.indexOf('g')) / 2;
+const isBlack = midi => [1, 3, 6, 8, 10].includes(midi % 12);
+const whiteNotes = Array.from({ length: 128 }, (_, midi) => midi).filter(midi => !isBlack(midi));
+const rollGutter = 64;
+const rollRulerHeight = 24;
+const rollRowHeight = 14;
 
 export function createScoreEditor({ initialAbc, request, onChange, followInput, setFollowInput }) {
     const element = document.createElement('div');
     element.style.cssText = 'width:100%;height:100%;min-height:660px';
+    element.lang = getLocale();
     const shadow = element.attachShadow({ mode: 'open' });
     function html(tag, parent, content, cls) {
         const el = document.createElement(tag);
@@ -93,100 +32,107 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
     }
     for (const filename of ['score.css', 'score_editor.css']) {
         const link = html('link', shadow);
-        link.rel = 'stylesheet'; link.href = new URL(filename, import.meta.url).href;
+        link.rel = 'stylesheet'; link.href = new URL(`${filename}?v=20261206-shared-editor`, import.meta.url).href;
     }
     const root = html('div', shadow, undefined, 'editor');
+    root.dataset.playbackState = 'stopped';
     root.tabIndex = 0;
     setTranslatedAttribute(root, 'aria-label', msg('editor.label'));
-    const toolbar = html('div', root, undefined, 'toolbar');
-    html('strong', toolbar, msg('editor.title'));
-    const maximize = html('button', toolbar, msg('editor.maximize'));
-    html('span', toolbar, msg('editor.menuSize'));
-    const menuSize = html('select', toolbar); setTranslatedAttribute(menuSize, 'aria-label', msg('editor.menuSize'));
-    for (const size of ['auto', 100, 125, 150, 175, 200]) {
-        html('option', menuSize, size === 'auto' ? msg('common.auto') : `${size}%`).value = size;
-    }
-    menuSize.addEventListener('change', () => {
-        if (menuSize.value === 'auto') element.style.removeProperty('--score-ui-font-size');
-        else element.style.setProperty('--score-ui-font-size', `${16 * Number(menuSize.value) / 100}px`);
-    });
-    const mode = html('span', toolbar, '', 'mode');
-    const load = html('button', toolbar, msg('editor.load'));
-    const undo = html('button', toolbar, msg('editor.undo'));
-    const redo = html('button', toolbar, msg('editor.redo'));
-    const play = html('button', toolbar, msg('editor.play'));
-    const stop = html('button', toolbar, msg('editor.stop'));
-    const transportText = html('span', toolbar, msg('editor.initialPosition'), 'hint');
+    const header = html('div', root, undefined, 'editor-header');
+    const tabs = html('div', header, undefined, 'tabs');
+    const staffTab = html('button', tabs, msg('viewer.staff'));
+    const rollTab = html('button', tabs, msg('editor.roll'));
+    const abcTab = html('button', tabs, 'ABC');
+    const actions = html('div', header, undefined, 'transport');
+    const voiceFilter = html('select', actions);
+    setTranslatedAttribute(voiceFilter, 'aria-label', msg('viewer.voice'));
+    const transportText = html('output', actions, '1 : 1.00', 'transport-position hint');
     setTranslatedAttribute(transportText, 'aria-label', msg('editor.playbackPosition'));
-    const controls = html('div', root, undefined, 'toolbar');
-    const voices = html('select', controls); setTranslatedAttribute(voices, 'aria-label', msg('editor.voice'));
-    const addPart = html('button', controls, msg('editor.addVoice'));
+    transportText.setAttribute('aria-live', 'off');
+    function transportButton(key, icon) {
+        const button = html('button', actions);
+        const label = msg(key);
+        setTranslatedAttribute(button, 'aria-label', label);
+        setTranslatedAttribute(button, 'title', label);
+        html('span', button, icon).setAttribute('aria-hidden', 'true');
+        return button;
+    }
+    const undo = transportButton('editor.undo', '↶');
+    const redo = transportButton('editor.redo', '↷');
+    const play = transportButton('editor.play', '▶');
+    const stop = transportButton('editor.stop', '■');
+    const maximize = transportButton('editor.maximize', '⛶');
+    maximize.classList.add('graph-control');
+    const controls = html('div', root, undefined, 'toolbar edit-tools');
     html('span', controls, msg('editor.measure'));
     const measure = html('input', controls); measure.type = 'number'; measure.min = '1'; measure.value = '1';
     setTranslatedAttribute(measure, 'aria-label', msg('editor.editMeasure'));
     const append = html('button', controls, msg('editor.append'));
-    html('span', controls, msg('editor.start'));
-    const position = html('select', controls); setTranslatedAttribute(position, 'aria-label', msg('editor.startPosition'));
     const grid = html('select', controls); setTranslatedAttribute(grid, 'aria-label', msg('editor.grid'));
     for (const denominator of [4, 8, 16, 32]) html('option', grid, msg('editor.gridSize', { denominator })).value = denominator;
     grid.value = '16';
-    const duration = html('select', controls); setTranslatedAttribute(duration, 'aria-label', msg('editor.duration'));
+    const noteLength = html('label', controls, undefined, 'note-length');
+    html('span', noteLength, msg('editor.noteLength'));
+    const duration = html('select', noteLength); setTranslatedAttribute(duration, 'aria-label', msg('editor.duration'));
     for (const [r, label] of [['1/1', msg('duration.whole')], ['1/2', msg('duration.half')], ['3/8', msg('duration.dottedQuarter')], ['1/4', msg('duration.quarter')],
         ['3/16', msg('duration.dottedEighth')], ['1/8', msg('duration.eighth')], ['1/16', msg('duration.sixteenth')], ['1/32', msg('duration.thirtySecond')]]) html('option', duration, label).value = r;
     duration.value = '1/8';
+    let inputDuration = duration.value;
     const noteDown = html('button', controls, msg('editor.noteDown'));
     const noteUp = html('button', controls, msg('editor.noteUp'));
-    const resize = html('button', controls, msg('editor.resize'));
     const erase = html('button', controls, msg('editor.erase'));
-    const partTools = html('div', root, undefined, 'toolbar');
-    const partName = html('input', partTools); setTranslatedAttribute(partName, 'placeholder', msg('editor.partName')); partName.maxLength = 64;
+    const partOptions = html('details', controls, undefined, 'part-options');
+    html('summary', partOptions, msg('editor.addVoice'));
+    const partFields = html('div', partOptions, undefined, 'part-fields');
+    const partName = html('input', partFields); setTranslatedAttribute(partName, 'placeholder', msg('editor.partName')); partName.maxLength = 64;
     setTranslatedAttribute(partName, 'aria-label', msg('editor.partName'));
-    const partClef = html('select', partTools); setTranslatedAttribute(partClef, 'aria-label', msg('editor.partClef'));
+    const partClef = html('select', partFields); setTranslatedAttribute(partClef, 'aria-label', msg('editor.partClef'));
     html('option', partClef, msg('clef.treble')).value = 'treble';
     html('option', partClef, msg('clef.bass')).value = 'bass';
-    const playback = html('select', partTools); setTranslatedAttribute(playback, 'aria-label', msg('editor.playbackVoice'));
-    html('option', playback, msg('editor.playAll')).value = 'all';
-    html('option', playback, msg('editor.playSelected')).value = 'selected';
-    const chordTools = html('div', root, undefined, 'toolbar');
-    const selectionText = html('span', chordTools, msg('editor.selectHint'), 'selection');
-    const chord = html('input', chordTools); chord.placeholder = 'C, Am7…'; chord.maxLength = 128;
-    setTranslatedAttribute(chord, 'aria-label', msg('editor.chord'));
-    const applyChord = html('button', chordTools, msg('editor.applyChord'));
-    const tabs = html('div', root, undefined, 'tabs');
-    const staffTab = html('button', tabs, msg('viewer.staff'));
-    const rollTab = html('button', tabs, msg('editor.roll'));
+    const addPart = html('button', partFields, msg('editor.addVoice'));
     const notation = html('div', root, undefined, 'notation');
     const roll = html('div', root, undefined, 'roll'); roll.hidden = true;
-    const keyboardBar = html('div', root, undefined, 'toolbar');
-    const octaveDown = html('button', keyboardBar, msg('editor.octaveDown'));
-    const octaveUp = html('button', keyboardBar, msg('editor.octaveUp'));
-    html('span', keyboardBar, msg('editor.firstKey'));
-    const firstPitch = html('select', keyboardBar); setTranslatedAttribute(firstPitch, 'aria-label', msg('editor.firstKeyLabel'));
-    for (let midi = 0; midi <= 115; midi++) html('option', firstPitch, pitchName(midi)).value = midi;
-    firstPitch.value = '60';
-    const overlapLabel = html('label', keyboardBar, undefined, 'check');
-    const overlap = html('input', overlapLabel); overlap.type = 'checkbox'; overlap.checked = true;
-    html('span', overlapLabel, msg('editor.overlap'));
-    const inputLabel = html('label', keyboardBar, undefined, 'check');
-    const inputEnabled = html('input', inputLabel); inputEnabled.type = 'checkbox'; inputEnabled.checked = true;
-    html('span', inputLabel, msg('editor.keyboardInput'));
-    const advanceLabel = html('label', keyboardBar, undefined, 'check');
-    const advance = html('input', advanceLabel); advance.type = 'checkbox'; advance.checked = true;
-    html('span', advanceLabel, msg('editor.advance'));
-    html('span', keyboardBar, msg('editor.keyboardHint'), 'hint');
+    const keyboardBar = html('div', root, undefined, 'toolbar keyboard-tools');
+    const writeLabel = html('label', keyboardBar, undefined, 'check');
+    const writeMode = html('input', writeLabel); writeMode.type = 'checkbox';
+    html('span', writeLabel, msg('editor.writeMode'));
+    const keyboardOverview = html('div', keyboardBar, undefined, 'keyboard-overview');
+    const miniKeys = makeSvg(keyboardOverview, 'svg', {
+        viewBox: `0 0 ${whiteNotes.length} 12`, preserveAspectRatio: 'none', 'aria-hidden': 'true',
+    });
+    whiteNotes.forEach((midi, index) => {
+        makeSvg(miniKeys, 'rect', { x: index, width: 1, height: 12, class: 'mini-white' });
+    });
+    whiteNotes.forEach((midi, index) => {
+        if (midi < 127 && isBlack(midi + 1)) {
+            makeSvg(miniKeys, 'rect', { x: index + .7, width: .6, height: 7, class: 'mini-black' });
+        }
+    });
+    const keyboardRange = html('input', keyboardOverview);
+    keyboardRange.className = 'keyboard-range';
+    keyboardRange.type = 'range'; keyboardRange.min = '0'; keyboardRange.max = '0';
+    setTranslatedAttribute(keyboardRange, 'aria-label', msg('editor.keyboardRange'));
     const keyboard = html('div', root, undefined, 'keyboard');
-    const details = html('details', root, undefined, 'abc-panel');
-    html('summary', details, msg('editor.abcPanel'));
-    const source = html('textarea', details); source.spellcheck = false;
+    const abcPanel = html('div', root, undefined, 'abc-panel');
+    const inputTools = html('div', abcPanel, undefined, 'toolbar graph-control input-tools');
+    inputTools.hidden = true;
+    const mode = html('span', inputTools, undefined, 'mode');
+    const load = html('button', inputTools, msg('editor.load'));
+    const source = html('textarea', abcPanel); source.spellcheck = false;
     setTranslatedAttribute(source, 'aria-label', msg('editor.abc'));
     const status = html('div', root, msg('editor.loading'), 'status'); status.setAttribute('role', 'status');
     let draft = initialAbc;
     source.value = draft;
     let payload;
+    const canEdit = () => Boolean(payload && !payload.messages.some(message => message.startsWith('ERROR')));
+    const needsAbcRepair = () => payload?.messages.some(message =>
+        /\[(polyphonic_melody|unsupported_voice|chord_voice|unsupported_chord)\]/.test(message));
     let inputSource = '';
+    let editedVoice = '';
     let selected;
     let cursor = [0, 1];
-    let basePitch = 48;
+    let keyboardStart = whiteNotes.indexOf(48);
+    let computerStart = 60;
     let keyboardPitches = [];
     let keyboardLayout = '';
     let epoch = 0;
@@ -197,57 +143,64 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
     let destroyed = false;
     const past = [];
     const future = [];
-    let audio;
-    let audioVersion = 0;
-    const oscillators = new Set();
-    let lastAudition;
-    let playbackTimer;
+    const scorePlayback = createScorePlayback();
     let playbackActive = false;
     let playhead = 0;
-    let playbackSession;
-    let playbackFrame;
     let dialog;
     let placeholder;
-    const pressedKeys = new Set();
-    let keyboardEntry;
+    const pressedKeys = new Map();
+    const pianoKeys = new Map();
 
+    function updateExpandButton(expanded) {
+        const label = msg(expanded ? 'editor.close' : 'editor.maximize');
+        setTranslatedAttribute(maximize, 'aria-label', label);
+        setTranslatedAttribute(maximize, 'title', label);
+        maximize.firstElementChild.textContent = expanded ? '×' : '⛶';
+    }
     function closeDialog() {
         if (!dialog) return;
         placeholder.replaceWith(element);
         dialog.close(); dialog.remove(); dialog = undefined; placeholder = undefined;
-        element.style.minHeight = '660px'; setContent(maximize, msg('editor.maximize'));
+        element.style.minHeight = '660px'; updateExpandButton(false);
     }
     maximize.addEventListener('click', () => {
         if (dialog) { closeDialog(); return; }
         placeholder = document.createComment('score-editor'); element.before(placeholder);
         dialog = document.createElement('dialog');
         setTranslatedAttribute(dialog, 'aria-label', msg('editor.dialog'));
-        dialog.style.cssText = 'width:94vw;height:92vh;max-width:1400px;max-height:none;padding:0;border:1px solid #8da4bc;border-radius:9px;overflow:hidden;background:#edf1f5';
+        dialog.style.cssText = 'width:94vw;height:92vh;max-width:1400px;max-height:none;padding:0;border:1px solid #3b3b40;border-radius:9px;overflow:hidden;background:#161617';
         document.body.append(dialog); dialog.append(element); element.style.minHeight = '0';
-        setContent(maximize, msg('editor.close')); dialog.showModal();
+        updateExpandButton(true); dialog.showModal();
         dialog.addEventListener('cancel', (event) => { event.preventDefault(); closeDialog(); });
     });
 
-    function currentVoice() { return payload?.voices.find((v) => v.id === voices.value); }
+    function currentVoice() { return payload?.voices.find((v) => v.id === editedVoice); }
     function currentBar() { return currentVoice()?.measures[Number(measure.value) - 1]; }
     function durationRatio() { return duration.value.split('/').map(Number); }
-    const scoreEnd = (parts = payload?.voices ?? []) => Math.max(0, ...parts.map(part => {
-        const bar = part.measures.at(-1); return bar ? value(bar.onset) + value(bar.duration) : 0;
-    }));
-    const barAt = (part, at) => part?.measures.find(bar => at < value(bar.onset) + value(bar.duration) - 1e-8) ?? part?.measures.at(-1);
-    function playingPosition() {
-        if (!playbackSession || !audio) return playhead;
-        return Math.min(playbackSession.end, playbackSession.clock.positionAt(
-            playbackSession.origin + Math.max(0, audio.currentTime - playbackSession.startAt)));
+    function playbackVoice() {
+        return voiceFilter.value === 'all' ? undefined : currentVoice()?.id;
     }
+    const scoreEnd = (parts = payload?.voices ?? []) => playbackEnd(parts);
+    function barAt(part, at) {
+        const bars = part?.measures;
+        if (!bars?.length) return;
+        let start = 0, end = bars.length - 1;
+        while (start < end) {
+            const middle = Math.floor((start + end) / 2), bar = bars[middle];
+            if (at < value(bar.onset) + value(bar.duration) - 1e-8) end = middle;
+            else start = middle + 1;
+        }
+        return bars[start];
+    }
+    const playingPosition = () => scorePlayback.position() ?? playhead;
     function drawRollPlayhead() {
-        const bar = currentBar(), line = roll.querySelector('[data-roll-playhead]');
-        if (!bar || !line) return;
-        const offset = playhead - value(bar.onset);
-        line.hidden = offset < -1e-8 || offset > value(bar.duration) + 1e-8;
-        line.style.display = line.hidden ? 'none' : '';
-        const x = 64 + Math.max(0, offset) * Number(grid.value) * 32;
-        line.setAttribute('x1', x); line.setAttribute('x2', x); line.setAttribute('data-position', playhead);
+        if (!rollLayout) return;
+        const { end, scale } = rollLayout;
+        rollPlayhead.style.display = playhead > end + 1e-8 ? 'none' : '';
+        const x = rollGutter + playhead * scale;
+        rollPlayhead.setAttribute('x1', x); rollPlayhead.setAttribute('x2', x);
+        rollPlayhead.setAttribute('data-position', playhead);
+        return x;
     }
     function displayPlayhead(follow = false, force = false) {
         if (!payload || destroyed) return;
@@ -256,21 +209,16 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
         if (!bar) return;
         if (follow && Number(measure.value) !== bar.index + 1) {
             measure.value = bar.index + 1; cursor = [0, 1]; selected = undefined;
-            view.focus(undefined); drawPosition(); drawRoll();
+            view.focus(undefined); syncDuration(); drawRoll();
         }
         const offset = Math.max(0, Math.min(value(bar.duration), playhead - value(bar.onset)));
         const beat = offset * bar.meter[1] + 1;
-        const atEnd = Math.abs(offset - value(bar.duration)) < 1e-8;
-        setContent(transportText, atEnd ? msg('editor.playheadEnd', { measure: bar.index + 1 }) : msg('editor.playheadBeat', { measure: bar.index + 1, beat: Number(beat.toFixed(2)) }));
-        root.dataset.playbackState = playbackActive ? 'playing' : 'stopped';
-        view.setPlayhead(playhead, { voice: voices.value, follow: follow && !notation.hidden, force });
-        drawRollPlayhead();
-        if (follow && !roll.hidden) {
-            const line = roll.querySelector('[data-roll-playhead]');
-            if (line) {
-                const x = Number(line.getAttribute('x1'));
-                if (x < roll.scrollLeft + 64 || x > roll.scrollLeft + roll.clientWidth - 20) roll.scrollLeft = Math.max(0, x - 100);
-            }
+        setContent(transportText, `${bar.index + 1} : ${beat.toFixed(2)}`);
+        view.setPlayhead(playhead, { voice: editedVoice, follow: follow && !notation.hidden, force });
+        const x = drawRollPlayhead();
+        if (follow && !roll.hidden && x !== undefined &&
+            (x < roll.scrollLeft + rollGutter || x > roll.scrollLeft + roll.clientWidth - 20)) {
+            roll.scrollLeft = Math.max(0, x - rollGutter - 24);
         }
     }
     function seekTo(at) {
@@ -278,7 +226,7 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
         if (resume) stopAudio(false);
         playhead = Math.max(0, Math.min(scoreEnd(), at));
         displayPlayhead(true, true);
-        const end = scoreEnd(playback.value === 'all' ? payload.voices : [currentVoice()]);
+        const end = scoreEnd(playbackVoice() ? [currentVoice()] : payload.voices);
         if (resume && playhead < end - 1e-8) void playFromPlayhead();
         else if (resume) message(msg('editor.seekEnd'));
     }
@@ -290,8 +238,8 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
         setContent(status, text); status.classList.toggle('error', error);
     }
     function updateMode() {
+        inputTools.hidden = !inputSource;
         setContent(mode, followInput() && inputSource ? msg('editor.followInput') : msg('editor.draftOutput'));
-        load.disabled = !inputSource;
         undo.disabled = !past.length; redo.disabled = !future.length;
     }
     function remember() {
@@ -313,61 +261,89 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
         }
         selected = next;
         if (next) {
-            voices.value = next.voice; measure.value = next.measure + 1; cursor = next.offset;
-            if (next.midi !== null && !keyboardPitches.includes(next.midi)) {
-                basePitch = Math.max(0, Math.min(96, Math.floor(next.midi / 12) * 12 - 12));
-                drawKeyboard();
-            }
+            editedVoice = next.voice; measure.value = next.measure + 1; cursor = next.offset;
         }
-        const name = next?.midi !== null && next?.midi !== undefined ? pitchName(next.midi) : msg('editor.restPosition');
-        setContent(selectionText, msg('editor.selection', { measure: measure.value, name, offset: cursor.join('/') }));
-        const bar = currentBar();
-        drawPosition();
-        chord.value = bar?.events.find((e) => e.kind === 'chord' && value(e.offset) === value(cursor))?.text ?? '';
-        view.focus(next ?? (payload && { voice: voices.value, measure: Number(measure.value) - 1, offset: cursor })); drawRoll();
+        syncDuration();
+        view.focus(next ?? (payload && { voice: editedVoice, measure: Number(measure.value) - 1, offset: cursor })); drawRoll();
     }
     const view = createScoreView({
+        editorTools: controls,
         seekGrid: () => Number(grid.value),
         onSelect: (next) => {
             const playing = playbackActive;
             focusSelection(next); seekFromCursor();
-            if (!playing && next.midi !== null) sound(next.midi);
+            if (canEdit() && !playing && next.midi !== null) sound(next.midi);
         },
         onSeek: (next) => {
-            voices.value = next.voice; measure.value = next.measure + 1; cursor = ratio(Math.round(next.offset * Number(grid.value)), Number(grid.value));
+            editedVoice = next.voice; measure.value = next.measure + 1; cursor = ratio(Math.round(next.offset * Number(grid.value)), Number(grid.value));
             selected = undefined; focusSelection(undefined); seekFromCursor();
+        },
+        onChord: ({ measure, offset, chord }) => {
+            enqueue(() => ({ action: 'chord', measure, offset, chord }));
         },
     });
     notation.append(view.element);
 
+    function updateEditControls() {
+        const enabled = canEdit();
+        play.disabled = !enabled;
+        voiceFilter.disabled = !enabled;
+        append.disabled = !enabled;
+        partOptions.hidden = !enabled || payload.voices.length > 1;
+        updateNoteButtons();
+    }
+
+    function updateNoteButtons() {
+        noteDown.disabled = noteUp.disabled = !canEdit() || selected?.midi == null;
+        erase.disabled = !canEdit() || !selected;
+    }
+
+    function syncDuration() {
+        duration.querySelector('[data-selected-duration]')?.remove();
+        const length = selected?.duration?.join('/');
+        if (length && !Array.from(duration.options).some(option => option.value === length)) {
+            const option = html('option', duration, length);
+            option.value = length;
+            option.dataset.selectedDuration = '';
+        }
+        duration.value = length || inputDuration;
+        updateNoteButtons();
+    }
+
+    function updateVoiceFilter() {
+        const previous = voiceFilter.value;
+        voiceFilter.replaceChildren();
+        html('option', voiceFilter, msg('viewer.allVoices')).value = 'all';
+        for (const voice of payload?.voices ?? []) html('option', voiceFilter, voice.name).value = voice.id;
+        if (payload?.voices.some(voice => voice.id === previous)) voiceFilter.value = previous;
+    }
+
     function accept(next) {
         payload = next;
-        const oldVoice = voices.value;
-        voices.replaceChildren();
-        for (const voice of next.voices) html('option', voices, voice.name).value = voice.id;
-        if (next.voices.some((v) => v.id === oldVoice)) voices.value = oldVoice;
+        if (!next.voices.some(voice => voice.id === editedVoice)) editedVoice = next.voices[0].id;
         measure.max = currentVoice().measures.length;
         measure.value = Math.max(1, Math.min(Number(measure.value) || 1, Number(measure.max)));
         const bar = currentBar();
         if (value(cursor) > value(bar.duration)) cursor = bar.duration;
-        view.update([next]);
-        if (selected && selected.voice === voices.value && selected.measure === Number(measure.value) - 1) {
+        updateVoiceFilter();
+        view.update([next], { voiceFilter: voiceFilter.value });
+        if (selected && selected.voice === editedVoice && selected.measure === Number(measure.value) - 1) {
             const tone = bar.tones.find((e) => e.midi === selected.midi && value(e.offset) === value(selected.offset));
             selected = tone ? { ...selected, ...tone } : undefined;
         } else selected = undefined;
         focusSelection(selected);
         displayPlayhead();
         const errors = next.messages.filter((m) => m.startsWith('ERROR'));
-        play.disabled = Boolean(errors.length);
-        for (const button of [append, addPart, noteDown, noteUp, resize, erase, applyChord]) button.disabled = Boolean(errors.length);
-        message(errors.length ? errors.join(' · ') : msg('editor.applied'), Boolean(errors.length));
+        updateEditControls();
+        if (needsAbcRepair()) showScoreView('abc');
+        message(errors.length ? errors.join(' · ') : msg('editor.studioApplied'), Boolean(errors.length));
         updateMode();
     }
 
     async function refresh() {
         const ticket = ++revision;
         payload = undefined; selected = undefined;
-        play.disabled = true;
+        updateEditControls();
         controller?.abort(); controller = new AbortController();
         message(msg('editor.refreshing'));
         try {
@@ -376,63 +352,62 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
         } catch (error) {
             if (error.name === 'AbortError' || ticket !== revision || destroyed) return;
             payload = undefined; selected = undefined; view.update([{ error: error.message, source: draft }]);
-            roll.replaceChildren(); message(error.message, true);
+            drawRoll(); message(error.message, true);
         }
     }
     function cancelPending() {
         stopAudio();
         epoch++; revision++; clearTimeout(timer); controller?.abort();
-        pressedKeys.clear(); keyboardEntry = undefined;
+        releaseKeyboard();
     }
     function enqueue(operation, after) {
-        setFollowInput(false); updateMode();
         const currentEpoch = epoch;
         chain = chain.then(async () => {
-            if (destroyed || currentEpoch !== epoch) return;
+            if (destroyed || currentEpoch !== epoch || !canEdit()) return;
             const action = operation();
-            if (!action || !payload) return;
+            if (!action) return;
             const ticket = ++revision;
             controller?.abort(); controller = new AbortController();
             message(msg('editor.applying'));
             try {
                 const next = await request({ ...action, abc: draft }, controller.signal);
                 if (destroyed || currentEpoch !== epoch || ticket !== revision) return;
+                setFollowInput(false);
                 commit(next.source); accept(next); after?.(next);
             } catch (error) {
                 if (error.name !== 'AbortError' && ticket === revision && !destroyed) message(error.message, true);
             }
         }).catch((error) => { if (!destroyed) message(msg('editor.error', { error: error.message }), true); });
     }
-    function paintAction(midi, at = cursor, length = durationRatio(), target = { voice: voices.value, measure: Number(measure.value) - 1 }) {
+    function paintAction(midi, at = cursor, length = durationRatio(), target = { voice: editedVoice, measure: Number(measure.value) - 1 }) {
         const bar = payload?.voices.find((v) => v.id === target.voice)?.measures[target.measure];
         if (!bar || value(at) >= value(bar.duration)) { message(msg('editor.barEndHint')); return null; }
         const remaining = add(bar.duration, [-at[0], at[1]]);
-        return { action: overlap.checked ? 'add' : 'paint', voice: target.voice, measure: target.measure,
+        return { action: 'paint', voice: target.voice, measure: target.measure,
             offset: at, duration: value(length) <= value(remaining) ? length : remaining, midi };
     }
     function advanceCursor(action) {
         selected = undefined;
-        if (advance.checked) {
-            voices.value = action.voice; measure.value = action.measure + 1;
-            measure.max = currentVoice().measures.length;
-            cursor = add(action.offset, action.duration);
-            if (value(cursor) >= value(currentBar().duration) && Number(measure.value) < Number(measure.max)) {
-                measure.value = Number(measure.value) + 1; cursor = [0, 1];
-            }
+        editedVoice = action.voice; measure.value = action.measure + 1;
+        measure.max = currentVoice().measures.length;
+        cursor = add(action.offset, action.duration);
+        if (value(cursor) >= value(currentBar().duration) && Number(measure.value) < Number(measure.max)) {
+            measure.value = Number(measure.value) + 1; cursor = [0, 1];
         }
         focusSelection(undefined);
         seekFromCursor();
     }
     function enterPitch(midi) {
+        if (!canEdit()) return;
         sound(midi);
-        if (!inputEnabled.checked) return;
+        if (!writeMode.checked) return;
         let action;
         enqueue(() => { action = paintAction(midi); return action; }, () => {
             advanceCursor(action);
         });
     }
     function changePitch(delta) {
-        if (selected?.midi === null || !selected) return;
+        if (!canEdit() || selected?.midi === null || !selected) return;
         const target = { ...selected };
         sound(Math.max(0, Math.min(127, target.midi + delta)));
         let action;
@@ -441,240 +416,324 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
                 .find((t) => value(t.offset) === value(target.offset));
             const midi = (tone?.midi ?? target.midi) + delta;
             const painted = midi >= 0 && midi <= 127 ? paintAction(midi, target.offset, target.duration, target) : null;
-            action = painted && { ...painted, action: 'move', additive: true,
+            action = painted && { ...painted, action: 'move',
                 oldOffset: target.offset, oldDuration: target.duration, erasePitch: tone?.midi ?? target.midi };
             return action;
         }, () => focusSelection(action));
     }
 
-    function drawPosition() {
-        position.replaceChildren();
-        const bar = currentBar();
-        if (!bar) return;
-        const unit = Number(grid.value);
-        const points = Array.from({ length: Math.min(256, Math.ceil(value(bar.duration) * unit)) }, (_, index) => ratio(index, unit));
-        if (!points.some((point) => value(point) === value(cursor))) points.push(cursor);
-        points.sort((a, b) => value(a) - value(b));
-        for (const point of points) {
-            const beat = ratio(point[0] * bar.meter[1], point[1]);
-            const whole = Math.floor(value(beat));
-            const remainder = ratio(beat[0] - whole * beat[1], beat[1]);
-            const label = value(point) === value(bar.duration) ? msg('editor.barEnd') :
-                msg('editor.beat', { beat: whole + 1, fraction: remainder[0] ? ` + ${remainder.join('/')}` : '' });
-            html('option', position, label).value = point.join('/');
-        }
-        position.value = cursor.join('/');
-    }
-
     function makeSvg(parent, tag, attrs, content) {
         const el = document.createElementNS(NS, tag);
         for (const [key, val] of Object.entries(attrs)) {
+            if (val === undefined) continue;
             if (val && typeof val === 'object' && val.key) setTranslatedAttribute(el, key, val);
             else el.setAttribute(key, val);
         }
         if (content !== undefined) setContent(el, content);
         parent.append(el); return el;
     }
-    function drawRoll() {
-        const scrollTop = roll.scrollTop;
-        const scrollLeft = roll.scrollLeft;
-        roll.replaceChildren();
-        const bar = currentBar();
-        if (!bar) return;
-        const unit = Number(grid.value);
-        const columns = Math.ceil(value(bar.duration) * unit);
-        if (columns > 256) { html('p', roll, msg('editor.largeGrid')); return; }
-        const width = 64 + columns * 32;
-        const rows = keyboardPitches.length;
-        if (!rows) return;
-        const firstMidi = keyboardPitches[0];
-        const height = 24 + rows * 14;
-        const rootSvg = makeSvg(roll, 'svg', { width, height, viewBox: `0 0 ${width} ${height}`, role: 'group', 'aria-label': msg('editor.rollGrid') });
-        for (let row = 0; row < rows; row++) {
-            const midi = firstMidi + rows - 1 - row;
-            const black = [1, 3, 6, 8, 10].includes(midi % 12);
-            makeSvg(rootSvg, 'rect', { x: 0, y: 24 + row * 14, width, height: 14, fill: black ? '#e7edf4' : '#fff', stroke: '#dce4ee', 'stroke-width': .5 });
-            makeSvg(rootSvg, 'text', { x: 5, y: 35 + row * 14, fill: '#41556c', 'font-size': 9 }, pitchName(midi));
+    const rollTrack = html('div', roll, undefined, 'roll-track');
+    const rollRuler = html('div', rollTrack, undefined, 'roll-ruler');
+    const rollNumbers = makeSvg(rollRuler, 'svg', { 'aria-hidden': 'true' });
+    const rollKeys = makeSvg(rollTrack, 'svg', { class: 'roll-pitches', width: rollGutter, 'aria-hidden': 'true' });
+    const rollSvg = makeSvg(rollTrack, 'svg', { class: 'roll-notes', role: 'group', 'aria-label': msg('editor.rollGrid') });
+    const rollPlayhead = makeSvg(rollSvg, 'line', { y1: 0, stroke: '#e06e25', 'stroke-width': 1.5,
+        'pointer-events': 'none', 'data-roll-playhead': '' });
+    let rollLayout;
+    let renderedLeft;
+    let renderedRight;
+    let rollScrollFrame = 0;
+    let rollDrag;
+
+    function updateRollSelection() {
+        for (const note of rollSvg.querySelectorAll('[data-roll-note]')) {
+            note.toggleAttribute('data-selected', Boolean(selected && selected.voice === editedVoice &&
+                selected.measure === Number(note.dataset.measure) && selected.midi === Number(note.dataset.midi) &&
+                selected.offset.join('/') === note.dataset.offset));
         }
-        for (let col = 0; col <= columns; col++) {
-            const x = 64 + col * 32;
-            makeSvg(rootSvg, 'line', { x1: x, x2: x, y1: 24, y2: height, stroke: col % (unit / bar.meter[1]) === 0 ? '#a6b6c9' : '#d7e0eb' });
-            if (col < columns) makeSvg(rootSvg, 'text', { x: x + 3, y: 16, fill: '#536a83', 'font-size': 10 }, `${col + 1}`);
-        }
-        for (const tone of bar.tones.filter((e) => e.midi !== null && keyboardPitches.includes(e.midi))) {
-            const x = 64 + value(tone.offset) * unit * 32;
-            const active = selected && selected.midi === tone.midi && value(selected.offset) === value(tone.offset);
-            const rect = makeSvg(rootSvg, 'rect', { x, y: 25 + (firstMidi + rows - 1 - tone.midi) * 14,
-                width: Math.max(3, value(tone.duration) * unit * 32 - 2), height: 12, rx: 2,
-                fill: active ? '#184e9c' : '#3b82c4', 'data-roll-note': '',
-                'data-offset': tone.offset.join('/'), 'data-duration': tone.duration.join('/'), 'data-midi': tone.midi,
-                role: 'button', tabindex: 0, 'aria-label': `${pitchName(tone.midi)} · ${tone.offset.join('/')} · ${tone.duration.join('/')}` });
-            makeSvg(rect, 'title', {}, msg('editor.dragHint', { pitch: pitchName(tone.midi) }));
-        }
-        makeSvg(rootSvg, 'line', { x1: 64, x2: 64, y1: 0, y2: height, stroke: '#e06e25',
-            'stroke-width': 1.5, 'pointer-events': 'none', 'data-roll-playhead': '' });
-        drawRollPlayhead();
-        let dragging;
-        const position = (event) => {
-            const point = rootSvg.createSVGPoint(); point.x = event.clientX; point.y = event.clientY;
-            const local = point.matrixTransform(rootSvg.getScreenCTM().inverse());
-            return { col: Math.max(0, Math.min(columns - 1, Math.floor((local.x - 64) / 32))),
-                midi: firstMidi + rows - 1 - Math.max(0, Math.min(rows - 1, Math.floor((local.y - 24) / 14))), x: local.x, y: local.y };
-        };
-        rootSvg.addEventListener('contextmenu', (event) => event.preventDefault());
-        rootSvg.addEventListener('pointerdown', (event) => {
-            if (!payload) return;
-            const note = event.target.closest('[data-roll-note]');
-            const pos = position(event);
-            if (playbackActive || pos.y < 24) {
-                cursor = ratio(pos.col, unit); focusSelection(undefined); seekFromCursor();
-                event.preventDefault(); return;
-            }
-            const original = note ? { offset: note.getAttribute('data-offset').split('/').map(Number),
-                duration: note.getAttribute('data-duration').split('/').map(Number), midi: Number(note.getAttribute('data-midi')) } : null;
-            dragging = { start: pos, original, x: event.clientX, y: event.clientY,
-                erase: event.button === 2 || event.shiftKey,
-                resize: note && pos.x > Number(note.getAttribute('x')) + Number(note.getAttribute('width')) - 7 };
-            rootSvg.setPointerCapture(event.pointerId); event.preventDefault();
-        });
-        rootSvg.addEventListener('pointerup', (event) => {
-            if (!dragging) return;
-            const drag = dragging; dragging = null;
-            const pos = position(event);
-            const moved = Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y) > 4;
-            if (drag.original) {
-                const sel = { ...drag.original, voice: voices.value, measure: Number(measure.value) - 1 };
-                focusSelection(sel); seekFromCursor(); sound(sel.midi);
-                if (drag.erase) enqueue(() => ({ ...paintAction(null, sel.offset, sel.duration, sel),
-                    action: 'erase', erasePitch: sel.midi }));
-                else if (moved) {
-                    const offset = drag.resize ? sel.offset : ratio(pos.col, unit);
-                    const difference = add(ratio(pos.col + 1, unit), [-sel.offset[0], sel.offset[1]]);
-                    const length = drag.resize ? (value(difference) > 0 ? difference : [1, unit]) : sel.duration;
-                    const action = paintAction(drag.resize ? sel.midi : pos.midi, offset, length);
-                    if (action) enqueue(() => ({ ...action, action: 'move', additive: true, erasePitch: sel.midi,
-                        oldOffset: sel.offset, oldDuration: sel.duration }),
-                        () => focusSelection({ ...action }));
-                }
-            } else {
-                cursor = ratio(pos.col, unit); focusSelection(undefined); seekFromCursor();
-                if (drag.erase) enqueue(() => paintAction(null));
-                else enterPitch(pos.midi);
-            }
-        });
-        rootSvg.addEventListener('pointercancel', () => { dragging = null; });
-        roll.scrollTop = scrollTop; roll.scrollLeft = scrollLeft;
     }
+
+    function drawRoll() {
+        if (roll.hidden || !roll.clientWidth) return;
+        const part = currentVoice();
+        const bar = currentBar();
+        const unit = Number(grid.value);
+        const firstKey = keyboardPitches[0], lastKey = keyboardPitches.at(-1);
+        rollTrack.hidden = !bar || firstKey === undefined;
+        if (rollTrack.hidden) { rollLayout = undefined; return; }
+
+        if (rollLayout?.part !== part || rollLayout.unit !== unit ||
+            rollLayout.firstKey !== firstKey || rollLayout.lastKey !== lastKey) {
+            let firstMidi = firstKey, lastMidi = lastKey;
+            for (const measure of part.measures) for (const tone of measure.tones) {
+                if (tone.midi === null) continue;
+                firstMidi = Math.min(firstMidi, tone.midi);
+                lastMidi = Math.max(lastMidi, tone.midi);
+            }
+            const end = scoreEnd([part]);
+            const scale = Math.min(unit * 32, 8_000_000 / end);
+            const height = rollRulerHeight + (lastMidi - firstMidi + 1) * rollRowHeight;
+            const recenter = rollLayout?.part.id !== part.id || rollLayout.firstMidi !== firstMidi || rollLayout.lastMidi !== lastMidi;
+            rollLayout = { part, unit, firstKey, lastKey, firstMidi, lastMidi, end, scale, height };
+            rollTrack.style.width = `${rollGutter + Math.ceil(end * scale)}px`;
+            rollTrack.style.height = `${height}px`;
+            rollKeys.setAttribute('height', height - rollRulerHeight);
+            rollKeys.replaceChildren();
+            for (let midi = lastMidi; midi >= firstMidi; midi--) {
+                const y = (lastMidi - midi) * rollRowHeight;
+                makeSvg(rollKeys, 'rect', { x: 0, y, width: rollGutter, height: rollRowHeight,
+                    fill: isBlack(midi) ? '#e7edf4' : '#fff', stroke: '#dce4ee', 'stroke-width': .5 });
+                makeSvg(rollKeys, 'text', { x: 5, y: y + 11, fill: '#41556c', 'font-size': 9 }, pitchName(midi));
+            }
+            if (recenter) {
+                const pitches = bar.tones.filter(tone => tone.midi !== null).map(tone => tone.midi);
+                const center = pitches.length ? (Math.min(...pitches) + Math.max(...pitches)) / 2 : (firstKey + lastKey) / 2;
+                roll.scrollTop = rollRulerHeight + (lastMidi - center) * rollRowHeight - roll.clientHeight / 2;
+            }
+            renderedLeft = renderedRight = undefined;
+        }
+
+        const { firstMidi, lastMidi, end, scale, height } = rollLayout;
+        const viewportWidth = roll.clientWidth;
+        // Render the viewport and a buffer while the track holds the full score width.
+        const left = Math.max(0, (Math.floor(roll.scrollLeft / viewportWidth) - 1) * viewportWidth);
+        const right = Math.min(rollTrack.offsetWidth, left + 4 * viewportWidth);
+        if (left !== renderedLeft || right !== renderedRight) {
+            renderedLeft = left; renderedRight = right;
+            const width = right - left;
+            for (const [svg, svgHeight] of [[rollSvg, height], [rollNumbers, rollRulerHeight]]) {
+                svg.replaceChildren();
+                svg.style.left = `${left}px`;
+                svg.setAttribute('width', width); svg.setAttribute('height', svgHeight);
+                svg.setAttribute('viewBox', `${left} 0 ${width} ${svgHeight}`);
+            }
+            for (let midi = lastMidi; midi >= firstMidi; midi--) {
+                const y = rollRulerHeight + (lastMidi - midi) * rollRowHeight;
+                makeSvg(rollSvg, 'rect', { x: left, y, width, height: rollRowHeight,
+                    fill: isBlack(midi) ? '#e7edf4' : '#fff', stroke: '#dce4ee', 'stroke-width': .5 });
+            }
+            const firstBar = barAt(part, Math.max(0, left - rollGutter) / scale);
+            const lastBar = barAt(part, Math.max(0, right - rollGutter) / scale);
+            const step = scale / unit;
+            for (let index = firstBar.index; index <= lastBar.index; index++) {
+                const measure = part.measures[index];
+                const x = rollGutter + value(measure.onset) * scale;
+                const columns = Math.ceil(value(measure.duration) * unit);
+                const firstCol = Math.max(0, Math.ceil((left - x) / step));
+                const lastCol = Math.min(columns - 1, Math.floor((right - x) / step));
+                const columnStep = Math.max(1, Math.ceil(4 / step));
+                for (let col = Math.ceil(firstCol / columnStep) * columnStep; col <= lastCol; col += columnStep) {
+                    const tick = x + col * step;
+                    const beat = (col * measure.meter[1]) % unit === 0;
+                    makeSvg(rollSvg, 'line', { x1: tick, x2: tick, y1: rollRulerHeight, y2: height,
+                        stroke: beat ? '#a6b6c9' : '#d7e0eb', 'data-roll-barline': col === 0 ? '' : undefined });
+                    if (beat && col > 0 && scale >= 72) {
+                        makeSvg(rollNumbers, 'text', { x: tick + 3, y: 16, fill: '#536a83', 'font-size': 10 },
+                            String(col * measure.meter[1] / unit + 1));
+                    }
+                }
+                makeSvg(rollNumbers, 'text', { x: x + 4, y: 16, 'data-roll-bar': index, 'font-size': 11 }, String(index + 1));
+                for (const tone of measure.tones) {
+                    if (tone.midi === null || tone.midi < firstMidi || tone.midi > lastMidi) continue;
+                    const noteX = x + value(tone.offset) * scale;
+                    const noteWidth = Math.max(3, value(tone.duration) * scale - 2);
+                    if (noteX + noteWidth < left || noteX > right) continue;
+                    const rect = makeSvg(rollSvg, 'rect', { x: noteX,
+                        y: rollRulerHeight + 1 + (lastMidi - tone.midi) * rollRowHeight,
+                        width: noteWidth, height: 12, rx: 2, fill: '#3b82c4', 'data-roll-note': '',
+                        'data-measure': index, 'data-offset': tone.offset.join('/'),
+                        'data-duration': tone.duration.join('/'), 'data-midi': tone.midi, role: 'button', tabindex: 0,
+                        'aria-label': `${pitchName(tone.midi)} · ${tone.offset.join('/')} · ${tone.duration.join('/')}` });
+                    makeSvg(rect, 'title', {}, msg('editor.dragHint', { pitch: pitchName(tone.midi) }));
+                }
+            }
+            const endX = rollGutter + end * scale;
+            makeSvg(rollSvg, 'line', { x1: endX, x2: endX, y1: rollRulerHeight, y2: height,
+                stroke: '#a6b6c9', 'data-roll-barline': '' });
+            rollPlayhead.setAttribute('y2', height);
+            rollSvg.append(rollPlayhead);
+        }
+        updateRollSelection();
+        drawRollPlayhead();
+    }
+
+    function rollPosition(event) {
+        const svg = event.target.closest('.roll-ruler') ? rollNumbers : rollSvg;
+        const point = svg.createSVGPoint(); point.x = event.clientX; point.y = event.clientY;
+        const { x, y } = point.matrixTransform(svg.getScreenCTM().inverse());
+        const { scale, firstMidi, lastMidi, unit } = rollLayout;
+        const at = Math.max(0, x - rollGutter) / scale;
+        const bar = barAt(currentVoice(), at);
+        const col = Math.max(0, Math.min(Math.ceil(value(bar.duration) * unit) - 1,
+            Math.floor((at - value(bar.onset)) * unit + 1e-8)));
+        const midi = Math.max(firstMidi, Math.min(lastMidi, lastMidi - Math.floor((y - rollRulerHeight) / rollRowHeight)));
+        return { bar, offset: ratio(col, unit), midi, x, ruler: svg === rollNumbers };
+    }
+
+    function seekRollPosition(pos) {
+        measure.value = pos.bar.index + 1; cursor = pos.offset;
+        focusSelection(undefined); seekFromCursor();
+    }
+
+    rollTrack.addEventListener('contextmenu', event => event.preventDefault());
+    rollTrack.addEventListener('pointerdown', event => {
+        if (!canEdit() || !rollLayout || (event.button !== 0 && event.button !== 2)) return;
+        const note = event.target.closest('[data-roll-note]');
+        const pos = rollPosition(event);
+        if (playbackActive || pos.ruler) {
+            seekRollPosition(pos);
+            event.preventDefault(); return;
+        }
+        const original = note ? { voice: editedVoice, measure: Number(note.dataset.measure),
+            offset: note.dataset.offset.split('/').map(Number), duration: note.dataset.duration.split('/').map(Number),
+            midi: Number(note.dataset.midi) } : null;
+        rollDrag = { original, x: event.clientX, y: event.clientY, erase: event.button === 2 || event.shiftKey,
+            resize: note && pos.x > Number(note.getAttribute('x')) + Number(note.getAttribute('width')) - 7 };
+        rollTrack.setPointerCapture(event.pointerId);
+        event.preventDefault();
+    });
+    rollTrack.addEventListener('pointerup', event => {
+        if (!rollDrag || !rollLayout) return;
+        const drag = rollDrag; rollDrag = undefined;
+        const pos = rollPosition(event);
+        const moved = Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y) > 4;
+        const sel = drag.original;
+        if (!sel) {
+            seekRollPosition(pos);
+            if (drag.erase) {
+                const target = { voice: editedVoice, measure: pos.bar.index };
+                enqueue(() => paintAction(null, pos.offset, durationRatio(), target));
+            } else enterPitch(pos.midi);
+            return;
+        }
+        focusSelection(sel); seekFromCursor(); sound(sel.midi);
+        if (drag.erase) {
+            enqueue(() => ({ ...paintAction(null, sel.offset, sel.duration, sel), action: 'erase', erasePitch: sel.midi }));
+        } else if (moved) {
+            const unit = rollLayout.unit;
+            const target = drag.resize ? sel : { voice: sel.voice, measure: pos.bar.index };
+            const offset = drag.resize ? sel.offset : pos.offset;
+            const end = add(add(pos.bar.onset, pos.offset), [1, unit]);
+            const start = add(currentVoice().measures[sel.measure].onset, sel.offset);
+            const span = add(end, [-start[0], start[1]]);
+            const length = drag.resize ? (value(span) > 0 ? span : [1, unit]) : sel.duration;
+            const action = paintAction(drag.resize ? sel.midi : pos.midi, offset, length, target);
+            if (action) enqueue(() => ({ ...action,
+                action: action.measure === sel.measure ? 'move' : 'move_between_measures', erasePitch: sel.midi,
+                oldMeasure: sel.measure, oldOffset: sel.offset, oldDuration: sel.duration }), () => {
+                focusSelection(action); seekFromCursor();
+            });
+        }
+    });
+    rollTrack.addEventListener('pointercancel', () => { rollDrag = undefined; });
+    roll.addEventListener('scroll', () => {
+        if (rollScrollFrame) return;
+        rollScrollFrame = requestAnimationFrame(() => { rollScrollFrame = 0; drawRoll(); });
+    }, { passive: true });
 
     function drawKeyboard() {
         const width = keyboard.clientWidth;
         if (!width) return false;
-        const isBlack = (midi) => [1, 3, 6, 8, 10].includes(midi % 12);
-        const whiteNotes = Array.from({ length: 128 }, (_, midi) => midi).filter((midi) => !isBlack(midi));
-        const whiteCount = Math.min(whiteNotes.length, Math.max(2, Math.ceil(width / 36)));
-        const first = Math.min(whiteNotes.indexOf(basePitch), whiteNotes.length - whiteCount);
+        const whiteCount = Math.min(whiteNotes.length, Math.max(15, Math.ceil(width / 36)));
+        const lastStart = whiteNotes.length - whiteCount;
+        const first = Math.min(keyboardStart, lastStart);
         const firstMidi = whiteNotes[first];
         const lastMidi = whiteNotes[first + whiteCount - 1];
-        const layout = `${firstMidi}:${lastMidi}:${firstPitch.value}`;
+        keyboardRange.max = lastStart;
+        keyboardRange.value = first;
+        keyboardRange.setAttribute('aria-valuetext', `${pitchName(firstMidi)} – ${pitchName(lastMidi)}`);
+        keyboardOverview.style.setProperty('--keyboard-window-left', `${100 * first / whiteNotes.length}%`);
+        keyboardOverview.style.setProperty('--keyboard-window-width', `${100 * whiteCount / whiteNotes.length}%`);
+        const middle = first + (whiteCount - 1) / 2;
+        const middlePitch = (whiteNotes[Math.floor(middle)] + whiteNotes[Math.ceil(middle)]) / 2;
+        computerStart = Math.round(middlePitch - computerKeyCenter);
+        const layout = `${firstMidi}:${lastMidi}:${computerStart}`;
         if (layout === keyboardLayout) return false;
         keyboardLayout = layout;
         keyboardPitches = Array.from({ length: lastMidi - firstMidi + 1 }, (_, index) => firstMidi + index);
         keyboard.replaceChildren();
+        pianoKeys.clear();
         const keys = html('div', keyboard, undefined, 'keys');
         keys.style.setProperty('--white-keys', whiteCount);
         let whites = 0;
         for (const midi of keyboardPitches) {
             const black = isBlack(midi);
             const key = html('button', keys, undefined, black ? 'black-key' : 'white-key');
+            pianoKeys.set(midi, key);
             key.style.left = `${100 * (black ? whites - .31 : whites) / whiteCount}%`;
             setTranslatedAttribute(key, 'aria-label', msg('editor.pianoKey', { pitch: pitchName(midi) }));
-            const computerKey = computerKeys[midi - Number(firstPitch.value)];
+            const computerKey = computerKeys[midi - computerStart];
             if (computerKey) html('span', key, computerKey.toUpperCase(), 'computer-key');
-            if (!black) html('span', key, pitchName(midi));
-            key.toggleAttribute('data-first-key', midi === Number(firstPitch.value));
+            if (!black) html('span', key, pitchName(midi), midi % 12 === 0 ? 'key-pitch octave-pitch' : 'key-pitch');
+            key.toggleAttribute('data-first-key', midi === computerStart);
             if (computerKey) setTranslatedAttribute(key, 'title', msg('editor.computerKey', { pitch: pitchName(midi), key: computerKey.toUpperCase() }));
             else key.title = pitchName(midi);
             key.addEventListener('click', () => enterPitch(midi));
             if (!black) whites++;
         }
+        showPressedKeys();
         return true;
+    }
+    function showKeyboardRange(first) {
+        keyboardStart = Math.max(0, Math.min(Number(keyboardRange.max), Math.round(first)));
+        drawKeyboard(); drawRoll();
+    }
+    const overviewPosition = event => {
+        const rect = keyboardOverview.getBoundingClientRect();
+        return (event.clientX - rect.left) * whiteNotes.length / rect.width;
+    };
+    let overviewGrip;
+    keyboardRange.addEventListener('input', () => showKeyboardRange(keyboardRange.valueAsNumber));
+    keyboardRange.addEventListener('pointerdown', event => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        keyboardRange.focus({ preventScroll: true });
+        keyboardRange.setPointerCapture(event.pointerId);
+        const at = overviewPosition(event);
+        const current = keyboardRange.valueAsNumber;
+        const windowWidth = whiteNotes.length - Number(keyboardRange.max);
+        overviewGrip = at >= current && at <= current + windowWidth ? at - current : windowWidth / 2;
+        showKeyboardRange(at - overviewGrip);
+    });
+    keyboardRange.addEventListener('pointermove', event => {
+        if (overviewGrip !== undefined) showKeyboardRange(overviewPosition(event) - overviewGrip);
+    });
+    keyboardRange.addEventListener('lostpointercapture', () => { overviewGrip = undefined; });
+    function setPlaybackActive(active) {
+        if (active === playbackActive) return;
+        playbackActive = active;
+        root.dataset.playbackState = active ? 'playing' : 'stopped';
+        element.dispatchEvent(new CustomEvent('playbackchange', { detail: active }));
     }
     function stopAudio(rememberPosition = true) {
         if (rememberPosition && playbackActive) playhead = playingPosition();
-        audioVersion++;
-        playbackActive = false;
-        playbackSession = undefined;
-        clearTimeout(playbackTimer); playbackTimer = undefined;
-        cancelAnimationFrame(playbackFrame); playbackFrame = undefined;
-        for (const oscillator of oscillators) { try { oscillator.stop(); } catch (error) { if (error.name !== 'InvalidStateError') throw error; } }
-        oscillators.clear(); clearTimeout(lastAudition);
-        play.disabled = !payload || payload.messages.some(message => message.startsWith('ERROR'));
+        scorePlayback.stop();
+        setPlaybackActive(false);
+        play.disabled = !canEdit();
         displayPlayhead();
     }
-    async function sound(midi, length = .3, delay = 0) {
-        const version = audioVersion;
-        try {
-            audio ??= new AudioContext();
-            if (audio.state === 'suspended') await audio.resume();
-            if (destroyed || version !== audioVersion || audio.state !== 'running') return;
-            const at = audio.currentTime + delay;
-            for (const [multiple, gain] of [[1, .12], [2, .025], [3, .012]]) {
-                const oscillator = audio.createOscillator(); const envelope = audio.createGain();
-                oscillator.type = 'sine'; oscillator.frequency.value = 440 * 2 ** ((midi - 69) / 12) * multiple;
-                envelope.gain.setValueAtTime(.0001, at);
-                envelope.gain.exponentialRampToValueAtTime(gain, at + .008);
-                envelope.gain.exponentialRampToValueAtTime(.0001, at + Math.max(.06, length));
-                oscillator.connect(envelope).connect(audio.destination); oscillator.start(at); oscillator.stop(at + Math.max(.08, length) + .02);
-                oscillators.add(oscillator); oscillator.onended = () => { oscillators.delete(oscillator); oscillator.disconnect(); envelope.disconnect(); };
-            }
-        } catch (error) { if (!destroyed && version === audioVersion) message(msg('editor.previewError', { error: error.message }), true); }
+    function sound(midi) {
+        void scorePlayback.sound(midi, error => message(msg('editor.previewError', { error: error.message }), true));
     }
-    async function playFromPlayhead() {
-        if (!payload || playbackActive) return;
-        stopAudio(false);
-        const parts = playback.value === 'all' ? payload.voices : [currentVoice()];
+    function playFromPlayhead() {
+        if (!canEdit() || playbackActive) return;
+        const voiceId = playbackVoice();
+        const allVoices = !voiceId;
+        const parts = allVoices ? payload.voices : [currentVoice()];
         const end = scoreEnd(parts);
         if (playhead >= end - 1e-8) playhead = 0;
-        const version = audioVersion;
-        const timeline = playbackTimeline(payload, [playhead, 1], playback.value === 'all' ? undefined : voices.value);
-        const clock = playbackClock(currentVoice(), payload.tempo);
-        playbackActive = true;
+        setPlaybackActive(true);
         play.disabled = true; displayPlayhead(true, true);
-        try {
-            audio ??= new AudioContext();
-            if (audio.state === 'suspended') await audio.resume();
-            if (destroyed || version !== audioVersion) return;
-            if (audio.state !== 'running') throw new Error(t('editor.audioUnavailable'));
-            const startAt = audio.currentTime + .03;
-            playbackSession = { clock, origin: clock.secondsAt(playhead), startAt, end };
-            const animate = () => {
-                if (destroyed || version !== audioVersion || !playbackActive) return;
-                playhead = playingPosition(); displayPlayhead(true);
-                playbackFrame = requestAnimationFrame(animate);
-            };
-            let next = 0;
-            // Schedule a short window rather than creating oscillators for an entire song.
-            const schedule = () => {
-                if (destroyed || version !== audioVersion) return;
-                const elapsed = audio.currentTime - startAt;
-                playhead = playingPosition();
-                while (next < timeline.notes.length && timeline.notes[next].start < elapsed + .3) {
-                    const tone = timeline.notes[next++];
-                    const length = tone.duration - Math.max(0, elapsed - tone.start);
-                    if (length > 0) sound(tone.midi, length, Math.max(0, tone.start - elapsed));
-                }
-                if (elapsed >= timeline.duration + .1) {
-                    playhead = end; stopAudio(false); displayPlayhead(true, true);
-                    message(msg('editor.playEnd')); return;
-                }
-                playbackTimer = setTimeout(schedule, 40);
-            };
-            message(msg(playback.value === 'all' ? 'editor.playingAll' : 'editor.playingSelected'));
-            animate(); schedule();
-        } catch (error) {
-            if (destroyed || version !== audioVersion) return;
-            stopAudio(); message(msg('editor.playbackError', { error: error.message }), true);
-        }
+        message(msg(allVoices ? 'editor.playingAll' : 'editor.playingSelected'));
+        void scorePlayback.play({
+            score: payload, from: playhead, voiceId, referencePart: currentVoice(),
+            onPosition(at) { playhead = at; displayPlayhead(true); },
+            onEnd(at) {
+                playhead = at; stopAudio(false); displayPlayhead(true, true);
+                message(msg('editor.playEnd'));
+            },
+            onError(error) { stopAudio(); message(msg('editor.playbackError', { error: error.message }), true); },
+        });
     }
 
     source.addEventListener('input', () => {
@@ -695,94 +754,110 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
     });
     const changeBar = () => { selected = undefined; cursor = [0, 1]; measure.max = currentVoice()?.measures.length ?? 1;
         measure.value = Math.max(1, Math.min(Number(measure.value) || 1, Number(measure.max))); focusSelection(undefined); seekFromCursor(); };
-    voices.addEventListener('change', () => {
+    function changeVoice() {
         if (playbackActive) playhead = playingPosition();
         const bar = barAt(currentVoice(), playhead); if (!bar) return;
         measure.max = currentVoice().measures.length; measure.value = bar.index + 1;
         cursor = ratio(Math.round(Math.max(0, Math.min(value(bar.duration), playhead - value(bar.onset))) * Number(grid.value)), Number(grid.value));
         focusSelection(undefined); seekTo(playhead);
+    }
+    voiceFilter.addEventListener('change', () => {
+        view.setVoiceFilter(voiceFilter.value);
+        if (voiceFilter.value !== 'all') editedVoice = voiceFilter.value;
+        changeVoice();
     });
     measure.addEventListener('change', changeBar);
-    grid.addEventListener('change', () => { drawPosition(); drawRoll(); });
-    position.addEventListener('change', () => { cursor = position.value.split('/').map(Number); focusSelection(undefined); seekFromCursor(); });
-    playback.addEventListener('change', () => { if (playbackActive) seekTo(playingPosition()); });
-    addPart.addEventListener('click', () => enqueue(() => ({ action: 'add_voice', voice: voices.value,
+    grid.addEventListener('change', drawRoll);
+    addPart.addEventListener('click', () => enqueue(() => ({ action: 'add_voice', voice: editedVoice,
         name: partName.value.trim(), clef: partClef.value }), (next) => {
-        voices.value = next.addedVoice; measure.value = 1; changeBar();
+        voiceFilter.value = next.addedVoice;
+        view.setVoiceFilter(next.addedVoice);
+        partOptions.open = false;
+        editedVoice = next.addedVoice; measure.value = 1; changeBar();
     }));
     append.addEventListener('click', () => enqueue(() => ({ action: 'append' }), () => { measure.value = Number(measure.max); changeBar(); }));
     noteDown.addEventListener('click', () => changePitch(-1)); noteUp.addEventListener('click', () => changePitch(1));
-    resize.addEventListener('click', () => { if (selected) {
+    duration.addEventListener('change', () => {
+        if (!selected) { inputDuration = duration.value; return; }
         const target = { ...selected }; const length = durationRatio();
         let action;
         enqueue(() => {
-            action = { ...paintAction(target.midi, target.offset, length, target), action: 'move', additive: true,
+            const painted = paintAction(target.midi, target.offset, length, target);
+            action = painted && { ...painted, action: 'move',
                 oldOffset: target.offset, oldDuration: target.duration, erasePitch: target.midi };
             return action;
         }, () => focusSelection(action));
-    } });
+    });
     erase.addEventListener('click', () => {
-        const target = selected ? { ...selected } : { voice: voices.value, measure: Number(measure.value) - 1, offset: cursor, duration: durationRatio() };
+        const target = selected ? { ...selected } : { voice: editedVoice, measure: Number(measure.value) - 1, offset: cursor, duration: durationRatio() };
         enqueue(() => ({ ...paintAction(null, target.offset, target.duration, target), action: 'erase', erasePitch: target.midi }));
     });
-    applyChord.addEventListener('click', () => enqueue(() => ({ action: 'chord', voice: voices.value,
-        measure: Number(measure.value) - 1, offset: cursor, chord: chord.value.trim() })));
-    staffTab.addEventListener('click', () => { notation.hidden = false; roll.hidden = true; staffTab.setAttribute('aria-pressed', 'true'); rollTab.setAttribute('aria-pressed', 'false'); displayPlayhead(true, true); });
-    rollTab.addEventListener('click', () => { notation.hidden = true; roll.hidden = false; staffTab.setAttribute('aria-pressed', 'false'); rollTab.setAttribute('aria-pressed', 'true'); drawRoll(); displayPlayhead(true, true); });
-    staffTab.setAttribute('aria-pressed', 'true'); rollTab.setAttribute('aria-pressed', 'false');
-    function changeFirstPitch(midi) {
-        firstPitch.value = Math.max(0, Math.min(115, midi));
-        basePitch = Math.max(0, Math.min(96, Math.floor(Number(firstPitch.value) / 12) * 12 - 12));
-        drawKeyboard(); drawRoll();
+    let scoreView = 'staff';
+    function showScoreView(selectedView) {
+        scoreView = selectedView;
+        root.dataset.scoreView = scoreView;
+        notation.hidden = scoreView !== 'staff';
+        roll.hidden = scoreView !== 'roll';
+        abcPanel.hidden = scoreView !== 'abc';
+        if (scoreView === 'abc') releaseKeyboard();
+        for (const [tab, mode] of [[staffTab, 'staff'], [rollTab, 'roll'], [abcTab, 'abc']]) {
+            tab.setAttribute('aria-pressed', String(scoreView === mode));
+        }
+        if (!roll.hidden) drawRoll();
+        displayPlayhead(true, true);
     }
-    firstPitch.addEventListener('change', () => changeFirstPitch(Number(firstPitch.value)));
-    for (const [button, delta] of [[octaveDown, -12], [octaveUp, 12]]) button.addEventListener('click', () => changeFirstPitch(Number(firstPitch.value) + delta));
+    function setStudioHost(active) {
+        if (active) closeDialog();
+        element.toggleAttribute('data-studio-host', active);
+    }
+    staffTab.addEventListener('click', () => showScoreView('staff'));
+    rollTab.addEventListener('click', () => showScoreView('roll'));
+    abcTab.addEventListener('click', () => showScoreView('abc'));
+    showScoreView(scoreView);
     play.addEventListener('click', playFromPlayhead); stop.addEventListener('click', () => {
         stopAudio(); displayPlayhead(true, true); message(msg('editor.stopped'));
     });
     root.addEventListener('keydown', (event) => {
         if (['TEXTAREA', 'INPUT', 'SELECT'].includes(event.target.tagName)) return;
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); (event.shiftKey ? redo : undo).click(); return; }
+        if (scoreView === 'abc') return;
         if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); erase.click(); return; }
         if (event.key === 'ArrowUp' || event.key === 'ArrowDown') { event.preventDefault(); changePitch(event.key === 'ArrowUp' ? 1 : -1); return; }
         const code = event.code?.startsWith('Key') ? event.code.slice(3).toLowerCase() : event.key.toLowerCase();
         const key = computerKeys.indexOf(code);
         if (key >= 0 && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {
             event.preventDefault();
-            const midi = Number(firstPitch.value) + key;
-            sound(midi);
-            if (!inputEnabled.checked || pressedKeys.has(code)) return;
-            if (!pressedKeys.size) keyboardEntry = { epoch, additive: overlap.checked, action: null, success: false };
-            pressedKeys.add(code);
-            const entry = keyboardEntry;
-            enqueue(() => {
-                if (!entry.action) entry.action = paintAction(midi);
-                return entry.action && { ...entry.action, midi, action: entry.additive ? 'add' : 'paint' };
-            }, () => { entry.success = true; });
+            if (pressedKeys.has(code)) return;
+            const midi = computerStart + key;
+            pressedKeys.set(code, midi);
+            showPressedKeys();
+            enterPitch(midi);
         }
     });
+    function showPressedKeys() {
+        const pitches = new Set(pressedKeys.values());
+        for (const [midi, key] of pianoKeys) key.toggleAttribute('data-key-held', pitches.has(midi));
+    }
     function releaseKeyboard() {
-        const entry = keyboardEntry;
-        keyboardEntry = undefined; pressedKeys.clear();
-        if (!entry) return;
-        chain = chain.then(() => {
-            if (!destroyed && entry.epoch === epoch && entry.action && entry.success) advanceCursor(entry.action);
-        }).catch((error) => { if (!destroyed) message(msg('editor.error', { error: error.message }), true); });
+        if (!pressedKeys.size) return;
+        pressedKeys.clear();
+        showPressedKeys();
     }
     root.addEventListener('keyup', (event) => {
         const code = event.code?.startsWith('Key') ? event.code.slice(3).toLowerCase() : event.key.toLowerCase();
-        pressedKeys.delete(code);
-        if (!pressedKeys.size) releaseKeyboard();
+        if (pressedKeys.delete(code)) showPressedKeys();
     });
     root.addEventListener('focusout', (event) => { if (!root.contains(event.relatedTarget)) releaseKeyboard(); });
     window.addEventListener('blur', releaseKeyboard);
     for (const type of ['pointerdown', 'keydown', 'wheel']) element.addEventListener(type, (event) => event.stopPropagation());
     const keyboardResize = new ResizeObserver(() => {
-        if (!destroyed && drawKeyboard()) drawRoll();
+        if (destroyed) return;
+        drawKeyboard(); drawRoll();
     });
     keyboardResize.observe(keyboard);
-    drawKeyboard(); updateMode();
+    updateVoiceFilter(); drawKeyboard(); updateEditControls(); updateMode();
     const unsubscribeLocale = onLocaleChange(() => {
+        element.lang = getLocale();
         translateTree(shadow);
         if (dialog) translateTree(dialog);
     });
@@ -798,6 +873,16 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
         },
         loadDraft(text) { cancelPending(); playhead = 0; selected = undefined; cursor = [0, 1]; measure.value = 1;
             commit(text, false); past.length = future.length = 0; updateMode(); refresh(); },
+        resume() { updateMode(); if (!payload) void refresh(); },
+        togglePlayback() { (playbackActive ? stop : play).click(); },
+        onPlaybackChange(callback) {
+            const listener = event => callback(event.detail);
+            element.addEventListener('playbackchange', listener);
+            callback(playbackActive);
+            return () => element.removeEventListener('playbackchange', listener);
+        },
+        setStudioHost,
+        suspend() { closeDialog(); cancelPending(); },
         update(results) {
             const result = results[0]; if (!result) return;
             const changedInput = inputSource && result.inputSource && inputSource !== result.inputSource;
@@ -805,10 +890,11 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
             if (followInput() && result.followInput && inputSource && draft !== inputSource) {
                 cancelPending(); playhead = 0; selected = undefined; cursor = [0, 1]; measure.value = 1; commit(inputSource); accept(result);
             }
-            if (changedInput && !followInput()) message(msg('editor.newInput'));
+            if (changedInput && !followInput() && !element.hasAttribute('data-studio-host')) message(msg('editor.newInput'));
             updateMode();
         },
-        destroy() { unsubscribeLocale(); destroyed = true; keyboardResize.disconnect(); closeDialog(); cancelPending(); window.removeEventListener('blur', releaseKeyboard);
-            stopAudio(); audio?.close(); view.destroy(); element.remove(); },
+        destroy() { unsubscribeLocale(); destroyed = true; keyboardResize.disconnect(); cancelAnimationFrame(rollScrollFrame);
+            closeDialog(); cancelPending(); window.removeEventListener('blur', releaseKeyboard);
+            scorePlayback.destroy(); view.destroy(); element.remove(); },
     };
 }
