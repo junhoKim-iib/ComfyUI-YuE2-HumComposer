@@ -1,4 +1,5 @@
 import { msg, t, setDisabled, setContent, setTranslatedAttribute, translateTree, onLocaleChange, scoreMessages } from '../i18n.mjs?v=20261211-studio';
+import { bindInstrumentMenu } from './instruments.mjs?v=20261211-studio';
 import { createScorePlayback, scoreEnd } from './playback.mjs?v=20261211-studio';
 import { applyScoreStyles } from './styles.mjs?v=20261211-studio';
 // Hand-drawn SVG notation for the existing HumComposer parser's dialect.
@@ -499,6 +500,7 @@ export function createScoreView({ editorTools, wheelTarget, onSelect, onSeek, on
     batches.hidden = true;
     const voices = html("select", toolbar);
     setTranslatedAttribute(voices, "aria-label", msg('viewer.voice'));
+    const unbindInstrument = playable ? bindInstrumentMenu(html('select', toolbar)) : undefined;
     const saveTools = html('div', editorTools ?? toolbar, undefined, 'save-tools');
     if (onOpen) {
         const open = html('button', saveTools, msg('viewer.open'), 'open-score');
@@ -1094,6 +1096,7 @@ export function createScoreView({ editorTools, wheelTarget, onSelect, onSeek, on
             cancelAnimationFrame(wheelFrame);
             popup?.close();
             stopPlayback();
+            unbindInstrument?.();
             transport?.destroy();
             viewportResize.disconnect();
             unsubscribeLocale();

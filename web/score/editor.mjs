@@ -1,4 +1,5 @@
 import { getLocale, t, msg, setDisabled, setDisabledHint, setContent, setTranslatedAttribute, translateTree, onLocaleChange } from '../i18n.mjs?v=20261211-studio';
+import { bindInstrumentMenu } from './instruments.mjs?v=20261211-studio';
 import { createScorePopup, createScoreView, drawRest, melodyDragType } from './renderer.mjs?v=20261211-studio';
 import { applyScoreStyles } from './styles.mjs?v=20261211-studio';
 import { createScorePlayback, scoreEnd as playbackEnd } from './playback.mjs?v=20261211-studio';
@@ -85,6 +86,8 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
     const actions = html('div', header, undefined, 'transport');
     const voiceFilter = html('select', actions);
     setTranslatedAttribute(voiceFilter, 'aria-label', msg('viewer.voice'));
+    const instrument = html('select', actions);
+    const unbindInstrument = bindInstrumentMenu(instrument);
     const transportText = html('output', actions, '1 : 1.00', 'transport-position hint');
     setTranslatedAttribute(transportText, 'aria-label', msg('editor.playbackPosition'));
     transportText.setAttribute('aria-live', 'off');
@@ -572,7 +575,7 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
 
     function updateEditControls() {
         const reason = scoreReason();
-        for (const control of [play, stop, voiceFilter, append, measure, bpmInput, ...pianoKeys.values()]) setDisabled(control, reason);
+        for (const control of [play, stop, voiceFilter, instrument, append, measure, bpmInput, ...pianoKeys.values()]) setDisabled(control, reason);
         if (keyPanel.matches(':popover-open')) updateKeyPanel();
         partOptions.hidden = Boolean(reason) || payload.voices.length > 1;
         setDisabled(keyButton, reason || (!editing && 'editMode'));
@@ -1408,7 +1411,7 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
             if (changedInput && !followInput() && !element.hasAttribute('data-studio-host')) message(msg('editor.newInput'));
             updateMode();
         },
-        destroy() { unsubscribeLocale(); destroyed = true; keyboardResize.disconnect(); cancelAnimationFrame(rollScrollFrame);
+        destroy() { unbindInstrument(); unsubscribeLocale(); destroyed = true; keyboardResize.disconnect(); cancelAnimationFrame(rollScrollFrame);
             popup.close(); cancelPending(); window.removeEventListener('blur', releaseKeyboard);
             scorePlayback.destroy(); view.destroy(); element.remove(); },
     };
