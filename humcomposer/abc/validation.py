@@ -43,7 +43,7 @@ def validate_score(score: Score, *, native: bool = False, monophonic: bool = Fal
             if field not in fields:
                 issues.append(ValidationIssue('warning','missing_header',f'Native exporter normally supplies {field}:; inspect source'))
     for voice in score.voices:
-        pending = {}
+        pending: dict[int, Note] = {}
         for bar in voice.measures:
             if bar.duration != bar.meter.duration:
                 error("bar_duration", f"{voice.id} bar {bar.index + 1}: {bar.duration}, expected {bar.meter.duration}", bar.span)

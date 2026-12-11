@@ -1,17 +1,38 @@
-import { getLocale, msg, setContent, setTranslatedAttribute, translateTree, onLocaleChange } from './i18n.mjs?v=20261119-i18n2';
-import { createScoreView } from './score_renderer.mjs?v=20261119-i18n2';
-import { createScorePlayback, scoreEnd as playbackEnd } from './score_playback.mjs?v=20261119-i18n2';
-export { playbackClock, playbackTimeline } from './score_playback.mjs?v=20261119-i18n2';
+import { getLocale, t, msg, setDisabled, setDisabledHint, setContent, setTranslatedAttribute, translateTree, onLocaleChange } from '../i18n.mjs?v=20261211-studio';
+import { createScorePopup, createScoreView, drawRest, melodyDragType } from './renderer.mjs?v=20261211-studio';
+import { applyScoreStyles } from './styles.mjs?v=20261211-studio';
+import { createScorePlayback, scoreEnd as playbackEnd } from './playback.mjs?v=20261211-studio';
+export { playbackClock, playbackTimeline } from './playback.mjs?v=20261211-studio';
 
 const NS = 'http://www.w3.org/2000/svg';
+const titleField = /^(\uFEFF?[ \t]*T:[ \t]*)([^%\r\n]*)/m;
+export function isEmptyArrangement(abc) {
+    return abc.trimEnd().endsWith('\n% Empty section arrangement') &&
+        abc.split(/\r?\n/).every(line => /^(?:\s*$|\s*[A-Za-z]:|\s*%)/.test(line));
+}
+
+export function scoreTitle(abc) {
+    return abc?.match(titleField)?.[2].trim() || '';
+}
+
+export function withScoreTitle(abc, name) {
+    if (titleField.test(abc)) return abc.replace(titleField, (_, prefix, old) =>
+        prefix + name + (old.match(/[ \t]+$/)?.[0] || ''));
+    const newline = abc.includes('\r\n') ? '\r\n' : '\n';
+    const index = abc.match(/^\uFEFF?[ \t]*X:[^\r\n]*(?:\r?\n|$)/m);
+    const at = index ? index.index + index[0].length : Number(abc.startsWith('\uFEFF'));
+    const separator = index && !index[0].endsWith('\n') ? newline : '';
+    return abc.slice(0, at) + separator + 'T:' + name + newline + abc.slice(at);
+}
 const value = (n) => n[0] / n[1];
 const gcd = (a, b) => b ? gcd(b, a % b) : Math.abs(a);
 const ratio = (n, d = 1) => { const g = gcd(n, d); return [n / g, d / g]; };
 const add = (a, b) => ratio(a[0] * b[1] + b[0] * a[1], a[1] * b[1]);
 const names = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
 const pitchName = (midi) => names[midi % 12] + (Math.floor(midi / 12) - 1);
-const computerKeys = 'awsedftgyhujk';
-const computerKeyCenter = (computerKeys.indexOf('f') + computerKeys.indexOf('g')) / 2;
+const whiteKeyLetters = 'asdfghjkl';
+// Q sits to the left of A, W between A and S, and so on.
+const blackKeyLetters = 'qwertyuiop';
 const isBlack = midi => [1, 3, 6, 8, 10].includes(midi % 12);
 const whiteNotes = Array.from({ length: 128 }, (_, midi) => midi).filter(midi => !isBlack(midi));
 const rollGutter = 64;
@@ -30,19 +51,37 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
         parent.append(el);
         return el;
     }
-    for (const filename of ['score.css', 'score_editor.css']) {
-        const link = html('link', shadow);
-        link.rel = 'stylesheet'; link.href = new URL(`${filename}?v=20261206-shared-editor`, import.meta.url).href;
-    }
+    applyScoreStyles(shadow, ['./score.css?v=bpm-key-style', './editor.css?v=score-start']);
     const root = html('div', shadow, undefined, 'editor');
     root.dataset.playbackState = 'stopped';
     root.tabIndex = 0;
     setTranslatedAttribute(root, 'aria-label', msg('editor.label'));
     const header = html('div', root, undefined, 'editor-header');
     const tabs = html('div', header, undefined, 'tabs');
+    const sectionTab = html('button', tabs, msg('editor.sectionView'));
+    sectionTab.hidden = true;
     const staffTab = html('button', tabs, msg('viewer.staff'));
     const rollTab = html('button', tabs, msg('editor.roll'));
     const abcTab = html('button', tabs, 'ABC');
+    const viewTabs = [[sectionTab, 'sections'], [staffTab, 'staff'], [rollTab, 'roll'], [abcTab, 'abc']];
+    function modeSelector(parent, name, label, choices) {
+        const group = html('fieldset', parent, undefined, 'mode-segments');
+        setTranslatedAttribute(group, 'aria-label', msg(label));
+        for (const [value, caption] of choices) {
+            const segment = html('label', group);
+            const input = html('input', segment);
+            Object.assign(input, { type: 'radio', name, value });
+            input.checked = group.childElementCount === 1;
+            html('span', segment, msg(caption));
+        }
+        return group;
+    }
+    const scoreMode = modeSelector(header, 'score-mode', 'editor.scoreMode',
+        [['view', 'editor.view'], ['edit', 'editor.edit']]);
+    scoreMode.hidden = true;
+    for (const radio of scoreMode.querySelectorAll('input')) {
+        radio.setAttribute('aria-controls', 'note-edit-actions score-keyboard-tools score-keyboard');
+    }
     const actions = html('div', header, undefined, 'transport');
     const voiceFilter = html('select', actions);
     setTranslatedAttribute(voiceFilter, 'aria-label', msg('viewer.voice'));
@@ -59,29 +98,80 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
     }
     const undo = transportButton('editor.undo', '↶');
     const redo = transportButton('editor.redo', '↷');
+    undo.setAttribute('data-history-control', '');
+    redo.setAttribute('data-history-control', '');
     const play = transportButton('editor.play', '▶');
     const stop = transportButton('editor.stop', '■');
     const maximize = transportButton('editor.maximize', '⛶');
     maximize.classList.add('graph-control');
     const controls = html('div', root, undefined, 'toolbar edit-tools');
+    const keyButton = html('button', controls, msg('editor.keyLabel', { key: '—' }), 'key-button');
+    keyButton.type = 'button';
+    keyButton.hidden = true;
+    const bpmLabel = html('label', controls, 'BPM: ', 'bpm-label');
+    const bpmInput = html('input', bpmLabel);
+    Object.assign(bpmInput, { type: 'number', step: 'any', placeholder: '—' });
+    bpmInput.setAttribute('aria-label', 'BPM');
+    const bpmBeat = html('span', bpmLabel);
     html('span', controls, msg('editor.measure'));
     const measure = html('input', controls); measure.type = 'number'; measure.min = '1'; measure.value = '1';
     setTranslatedAttribute(measure, 'aria-label', msg('editor.editMeasure'));
-    const append = html('button', controls, msg('editor.append'));
-    const grid = html('select', controls); setTranslatedAttribute(grid, 'aria-label', msg('editor.grid'));
-    for (const denominator of [4, 8, 16, 32]) html('option', grid, msg('editor.gridSize', { denominator })).value = denominator;
+    const editActions = html('div', controls, undefined, 'note-edit-actions');
+    editActions.id = 'note-edit-actions';
+    function toolButton(parent, key, icon) {
+        const button = html('button', parent, icon, 'tool-icon');
+        button.type = 'button';
+        setTranslatedAttribute(button, 'aria-label', msg(key));
+        setTranslatedAttribute(button, 'title', msg(key));
+        return button;
+    }
+    const append = toolButton(editActions, 'editor.append', '▏+');
+    const grid = html('select', editActions);
+    setTranslatedAttribute(grid, 'aria-label', msg('editor.grid'));
+    setTranslatedAttribute(grid, 'title', msg('editor.grid'));
+    for (const den of [4, 8, 16, 32]) html('option', grid, '1/' + den).value = den;
     grid.value = '16';
-    const noteLength = html('label', controls, undefined, 'note-length');
-    html('span', noteLength, msg('editor.noteLength'));
-    const duration = html('select', noteLength); setTranslatedAttribute(duration, 'aria-label', msg('editor.duration'));
-    for (const [r, label] of [['1/1', msg('duration.whole')], ['1/2', msg('duration.half')], ['3/8', msg('duration.dottedQuarter')], ['1/4', msg('duration.quarter')],
-        ['3/16', msg('duration.dottedEighth')], ['1/8', msg('duration.eighth')], ['1/16', msg('duration.sixteenth')], ['1/32', msg('duration.thirtySecond')]]) html('option', duration, label).value = r;
-    duration.value = '1/8';
-    let inputDuration = duration.value;
-    const noteDown = html('button', controls, msg('editor.noteDown'));
-    const noteUp = html('button', controls, msg('editor.noteUp'));
-    const erase = html('button', controls, msg('editor.erase'));
-    const partOptions = html('details', controls, undefined, 'part-options');
+    const entryTools = html('div', editActions, undefined, 'entry-tools');
+    const inputMode = modeSelector(entryTools, 'entry-mode', 'editor.inputMode',
+        [['note', 'editor.noteLabel'], ['rest', 'editor.restLabel']]);
+    const restMode = () => inputMode.querySelector('[value=rest]').checked;
+    const noteLength = html('div', entryTools, undefined, 'note-length');
+    noteLength.setAttribute('role', 'group');
+    setTranslatedAttribute(noteLength, 'aria-label', msg('editor.duration'));
+    const lengthButtons = new Map();
+    for (const [den, label] of [[1,'whole'],[2,'half'],[4,'quarter'],[8,'eighth'],[16,'sixteenth'],[32,'thirtySecond']]) {
+        const button = toolButton(noteLength, 'duration.' + label);
+        button.dataset.durationName = label;
+        const svg = makeSvg(button, 'svg', { class: 'note-glyph', viewBox: '0 0 24 24', width: 21, height: 21, 'aria-hidden': 'true' });
+        makeSvg(svg, 'ellipse', { cx: den === 1 ? 12 : 9, cy: den === 1 ? 12 : 18, rx: den === 1 ? 5 : 4,
+            ry: 2.6, transform: den === 1 ? undefined : 'rotate(-18 9 18)', fill: den < 4 ? 'none' : 'currentColor', stroke: 'currentColor', 'stroke-width': 1.5 });
+        if (den > 1) makeSvg(svg,'path',{ d:'M12.6 17V3', stroke:'currentColor','stroke-width':1.7 });
+        for (let flag = 8, y = 3; flag <= den; flag *= 2, y += 3.6) {
+            makeSvg(svg, 'path', { d: 'M13 ' + y + 'q6 3 4 7', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8 });
+        }
+        const restGlyph = makeSvg(button, 'svg', { class: 'rest-glyph', viewBox: den <= 2 ? '-12 4 24 24' : '-18 2 36 42',
+            width: 21, height: 21, 'aria-hidden': 'true' });
+        if (den <= 2) {
+            // Whole rests hang from a line; half rests sit on it.
+            const y = den === 1 ? 10 : 20;
+            makeSvg(restGlyph, 'line', { x1: -9, x2: 9, y1: y, y2: y, stroke: 'currentColor' });
+        }
+        drawRest(restGlyph, 0, 0, { denominator: den }, 'currentColor');
+        lengthButtons.set(den, button);
+        button.onclick = () => changeDuration(den, dotted.getAttribute('aria-pressed') === 'true');
+    }
+    const dotted = toolButton(noteLength, 'editor.dotted', '•');
+    const noteDown = toolButton(editActions, 'editor.noteDown', '↓½');
+    const noteUp = toolButton(editActions, 'editor.noteUp', '↑½');
+    const erase = toolButton(editActions, 'editor.deleteNote');
+    const bin = makeSvg(erase, 'svg', {viewBox:'0 0 24 24', width:17, height:17, 'aria-hidden':'true'});
+    makeSvg(bin, 'path', {d:'M4 6h16M9 6V3h6v3M7 6l1 15h8l1-15M10 9v8m4-8v8', fill:'none', stroke:'currentColor', 'stroke-width':1.7});
+    let inputDuration = '1/8', activeDuration = inputDuration;
+    dotted.onclick = () => {
+        const den = [...lengthButtons].find(([,button]) => button.getAttribute('aria-pressed') === 'true')?.[0];
+        if (den) changeDuration(den, dotted.getAttribute('aria-pressed') !== 'true');
+    };
+    const partOptions = html('details', editActions, undefined, 'part-options');
     html('summary', partOptions, msg('editor.addVoice'));
     const partFields = html('div', partOptions, undefined, 'part-fields');
     const partName = html('input', partFields); setTranslatedAttribute(partName, 'placeholder', msg('editor.partName')); partName.maxLength = 64;
@@ -90,12 +180,89 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
     html('option', partClef, msg('clef.treble')).value = 'treble';
     html('option', partClef, msg('clef.bass')).value = 'bass';
     const addPart = html('button', partFields, msg('editor.addVoice'));
+    const keyPanel = html('form', root, undefined, 'key-popover');
+    keyPanel.setAttribute('popover', 'auto');
+    keyPanel.setAttribute('role', 'dialog');
+    setTranslatedAttribute(keyPanel, 'aria-label', msg('editor.keyTitle'));
+    keyButton.popoverTargetElement = keyPanel;
+    html('strong', keyPanel, msg('editor.keyTitle'));
+    const currentKeyText = html('span', keyPanel, undefined, 'key-current');
+    function keyField(key, tag = 'select') {
+        const label = html('label', keyPanel);
+        html('span', label, msg('editor.' + key));
+        return html(tag, label);
+    }
+    const targetKey = keyField('targetKey');
+    const pitchClass = name => ({ C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 })[name[0]]
+        + (name.includes('#') ? 1 : name.includes('b') ? -1 : 0);
+    for (const [group, names] of [
+        ['majorKeys', 'C Db D Eb E F F# Gb G Ab A Bb B Cb C#'],
+        ['minorKeys', 'Am Bbm Bm Cm C#m Dm D#m Ebm Em Fm F#m Gm G#m Abm A#m'],
+    ]) {
+        const optgroup = html('optgroup', targetKey);
+        setTranslatedAttribute(optgroup, 'label', msg('editor.' + group));
+        for (const name of names.split(' ')) html('option', optgroup, name).value = name;
+    }
+    const keyMode = keyField('operation');
+    for (const [id, key] of [['transpose','transposeNotes'],['signature','signatureOnly'],['shift_pitch','pitchOnly']]) {
+        html('option', keyMode, msg('editor.' + key)).value = id;
+    }
+    const shift = keyField('semitones', 'input');
+    Object.assign(shift, { type: 'number', min: '-24', max: '24', step: '1', value: '1' });
+    const keyScope = keyField('applyTo');
+    for (const [id, key] of [['score','entireScore'],['section','sectionRange'],['remaining','fromBar']]) {
+        html('option', keyScope, msg('editor.' + key)).value = id;
+    }
+    const keyApply = html('button', keyPanel, msg('editor.applyShift'));
+    keyApply.type = 'submit';
+    function updateKeyPanel(reset = false) {
+        const bar = currentBar();
+        const bars = currentVoice()?.measures;
+        const start = keyScope.value === 'score' ? bars?.[0] : keyScope.value === 'section' ? bars?.find(b => b.section === bar?.section) : bar;
+        const key = start?.key || '';
+        if (reset) targetKey.value = key;
+        const pitchOnly = keyMode.value === 'shift_pitch';
+        targetKey.parentElement.hidden = pitchOnly;
+        keyScope.parentElement.hidden = pitchOnly;
+        shift.parentElement.hidden = !pitchOnly;
+        const delta = keyMode.value === 'signature' ? 0 : (pitchClass(targetKey.value) - pitchClass(key) + 18) % 12 - 6;
+        const interval = !pitchOnly && key && targetKey.value ? ' · ' + t('editor.semitones') + ' ' + (delta > 0 ? '+' : '') + delta : '';
+        currentKeyText.textContent = t('editor.currentKey') + ' · ' + (key || '—') + interval;
+        const changeReason = pitchOnly ? !shift.valueAsNumber && 'shift' : targetKey.value === key && 'differentKey';
+        setDisabled(keyApply, scoreReason() || changeReason);
+    }
+    keyButton.addEventListener('click', () => updateKeyPanel(true));
+    keyMode.onchange = () => updateKeyPanel();
+    keyScope.onchange = () => updateKeyPanel(true);
+    targetKey.onchange = shift.oninput = () => updateKeyPanel();
+    keyPanel.addEventListener('keydown', event => {
+        event.stopPropagation();
+        if (event.key === 'Escape') { event.preventDefault(); keyPanel.hidePopover(); keyButton.focus(); }
+    });
+    keyPanel.addEventListener('submit', event => {
+        event.preventDefault();
+        if (!editing || keyApply.disabled) return;
+        const action = keyMode.value === 'shift_pitch' ? { action: 'shift_pitch', semitones: shift.valueAsNumber }
+            : { action: 'change_key', targetKey: targetKey.value, operation: keyMode.value,
+                scope: keyScope.value, measure: Number(measure.value) - 1 };
+        enqueue(() => action, () => { keyPanel.hidePopover(); keyButton.focus(); });
+    });
+    const sectionPane = html('div', root, undefined, 'section-pane');
+    html('slot', sectionPane).name = 'score-sections';
     const notation = html('div', root, undefined, 'notation');
     const roll = html('div', root, undefined, 'roll'); roll.hidden = true;
+    const pianoDivider = html('div', root, undefined, 'piano-divider');
+    const pianoToggle = html('button', pianoDivider, undefined, 'piano-toggle');
+    pianoToggle.type = 'button';
+    pianoToggle.setAttribute('aria-controls', 'score-keyboard-tools score-keyboard');
+    const chevron = makeSvg(pianoToggle, 'svg', { viewBox: '0 0 20 20', 'aria-hidden': 'true' });
+    makeSvg(chevron, 'path', { d: 'm5 8 5 5 5-5', fill: 'none', stroke: 'currentColor',
+        'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+    let pianoCollapsed = false;
     const keyboardBar = html('div', root, undefined, 'toolbar keyboard-tools');
-    const writeLabel = html('label', keyboardBar, undefined, 'check');
-    const writeMode = html('input', writeLabel); writeMode.type = 'checkbox';
-    html('span', writeLabel, msg('editor.writeMode'));
+    const keyboardMode = modeSelector(keyboardBar, 'keyboard-mode', 'editor.keyboardMode',
+        [['play', 'editor.keyboardPlay'], ['write', 'editor.keyboardWrite']]);
+    const writeMode = keyboardMode.querySelector('[value=write]');
     const keyboardOverview = html('div', keyboardBar, undefined, 'keyboard-overview');
     const miniKeys = makeSvg(keyboardOverview, 'svg', {
         viewBox: `0 0 ${whiteNotes.length} 12`, preserveAspectRatio: 'none', 'aria-hidden': 'true',
@@ -113,6 +280,9 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
     keyboardRange.type = 'range'; keyboardRange.min = '0'; keyboardRange.max = '0';
     setTranslatedAttribute(keyboardRange, 'aria-label', msg('editor.keyboardRange'));
     const keyboard = html('div', root, undefined, 'keyboard');
+    keyboardBar.id = 'score-keyboard-tools';
+    keyboard.id = 'score-keyboard';
+    let editing = true;
     const abcPanel = html('div', root, undefined, 'abc-panel');
     const inputTools = html('div', abcPanel, undefined, 'toolbar graph-control input-tools');
     inputTools.hidden = true;
@@ -120,19 +290,37 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
     const load = html('button', inputTools, msg('editor.load'));
     const source = html('textarea', abcPanel); source.spellcheck = false;
     setTranslatedAttribute(source, 'aria-label', msg('editor.abc'));
-    const status = html('div', root, msg('editor.loading'), 'status'); status.setAttribute('role', 'status');
+    const status = html('div', root, undefined, 'status'); status.setAttribute('role', 'status');
+    const operationMessage = html('div', status, msg('editor.loading'));
+    operationMessage.toggleAttribute('data-routine-message', true);
+    const validationReport = html('div', status, msg('validation.checking'), 'validation-report');
+    let validationState = 'validating';
     let draft = initialAbc;
+    let documentState = draft?.trim() ? 'opening' : 'empty';
     source.value = draft;
     let payload;
-    const canEdit = () => Boolean(payload && !payload.messages.some(message => message.startsWith('ERROR')));
+    function scoreReason() {
+        if (!payload) {
+            if (!draft?.trim() || isEmptyArrangement(draft)) return 'emptyScore';
+            return validationState === 'error' ? 'previewFailed' : 'loadingScore';
+        }
+        return payload.messages.some(message => message.startsWith('ERROR')) && 'scoreErrors';
+    }
+    function continuationReason() {
+        if (!payload) return scoreReason();
+        if (payload.source !== draft) return 'loadingScore';
+        const hasNotes = payload.voices.some(voice => voice.measures.some(bar => bar.tones.some(tone => tone.midi != null)));
+        return !hasNotes && (scoreReason() || 'draftNotes');
+    }
+    const canEdit = () => !scoreReason();
     const needsAbcRepair = () => payload?.messages.some(message =>
         /\[(polyphonic_melody|unsupported_voice|chord_voice|unsupported_chord)\]/.test(message));
     let inputSource = '';
     let editedVoice = '';
     let selected;
     let cursor = [0, 1];
-    let keyboardStart = whiteNotes.indexOf(48);
-    let computerStart = 60;
+    let firstComputerWhite;
+    const computerPitches = new Map();
     let keyboardPitches = [];
     let keyboardLayout = '';
     let epoch = 0;
@@ -145,9 +333,40 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
     const future = [];
     const scorePlayback = createScorePlayback();
     let playbackActive = false;
+    let sectionPosition = null;
     let playhead = 0;
-    let dialog;
-    let placeholder;
+    let melodyLibrary, libraryHome;
+    const librarySlot = document.createElement('slot');
+    librarySlot.name = 'melody-library';
+    const popup = createScorePopup(root, (expanded, dialog) => {
+        // Project the existing Studio sidebar into the modal so its form and drag handlers stay live.
+        if (expanded && melodyLibrary) {
+            libraryHome = melodyLibrary.parentElement;
+            melodyLibrary.slot = librarySlot.name;
+            element.append(melodyLibrary);
+            dialog.append(librarySlot);
+        } else if (libraryHome) {
+            libraryHome.append(melodyLibrary);
+            melodyLibrary.removeAttribute('slot');
+            librarySlot.remove();
+            libraryHome = undefined;
+        }
+        updateExpandButton(expanded);
+        maximize.classList.toggle('graph-control', !expanded);
+        view.setExpanded(expanded);
+    }, () => {
+        if (scoreView === 'staff') return view.preserveBarPosition();
+        if (scoreView !== 'roll' || !rollLayout || !roll.clientWidth) return;
+        const left = roll.scrollLeft, top = roll.scrollTop;
+        const cursorX = playhead * rollLayout.scale;
+        const width = roll.clientWidth - rollGutter;
+        const fraction = width > 0 ? (cursorX - left) / width : -1;
+        return () => {
+            roll.scrollLeft = fraction >= 0 && fraction <= 1 ? cursorX - fraction * (roll.clientWidth - rollGutter) : left;
+            roll.scrollTop = top;
+            drawRoll();
+        };
+    });
     const pressedKeys = new Map();
     const pianoKeys = new Map();
 
@@ -157,26 +376,53 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
         setTranslatedAttribute(maximize, 'title', label);
         maximize.firstElementChild.textContent = expanded ? '×' : '⛶';
     }
-    function closeDialog() {
-        if (!dialog) return;
-        placeholder.replaceWith(element);
-        dialog.close(); dialog.remove(); dialog = undefined; placeholder = undefined;
-        element.style.minHeight = '660px'; updateExpandButton(false);
-    }
-    maximize.addEventListener('click', () => {
-        if (dialog) { closeDialog(); return; }
-        placeholder = document.createComment('score-editor'); element.before(placeholder);
-        dialog = document.createElement('dialog');
-        setTranslatedAttribute(dialog, 'aria-label', msg('editor.dialog'));
-        dialog.style.cssText = 'width:94vw;height:92vh;max-width:1400px;max-height:none;padding:0;border:1px solid #3b3b40;border-radius:9px;overflow:hidden;background:#161617';
-        document.body.append(dialog); dialog.append(element); element.style.minHeight = '0';
-        updateExpandButton(true); dialog.showModal();
-        dialog.addEventListener('cancel', (event) => { event.preventDefault(); closeDialog(); });
-    });
+    maximize.addEventListener('click', () => popup.toggle(maximize, 'editor.dialog'));
 
     function currentVoice() { return payload?.voices.find((v) => v.id === editedVoice); }
     function currentBar() { return currentVoice()?.measures[Number(measure.value) - 1]; }
-    function durationRatio() { return duration.value.split('/').map(Number); }
+    function updateBarInfo() {
+        setContent(keyButton, msg('editor.keyLabel', { key: currentBar()?.key || '—' }));
+        updateBpm();
+    }
+    function tempoAtCursor() {
+        const bars = currentVoice()?.measures;
+        const current = Number(measure.value) - 1;
+        for (let i = current; bars && i >= 0; i--) {
+            const change = bars[i]?.events.findLast(event => event.kind === 'tempo' &&
+                (i < current || value(event.offset) <= value(cursor)));
+            if (change) return change.text;
+        }
+        return payload?.tempo;
+    }
+    function updateBpm() {
+        const [beat, rate] = (tempoAtCursor() || '').split(' = ');
+        const [n, d = 1] = (rate || '').split('/').map(Number);
+        const bpm = rate ? String(n / d) : '';
+        bpmBeat.textContent = beat && beat !== '1/4' ? ` (${beat})` : '';
+        if (!bpmTarget) bpmInput.value = bpm;
+    }
+    let bpmTarget;
+    bpmInput.onfocus = () => {
+        bpmTarget = { measure: Number(measure.value) - 1, offset: cursor, initial: bpmInput.value };
+    };
+    bpmInput.onkeydown = event => {
+        if (event.key !== 'Enter' && event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === 'Escape') bpmTarget = undefined;
+        bpmInput.blur();
+    };
+    bpmInput.onblur = () => {
+        const target = bpmTarget, bpm = bpmInput.value;
+        bpmTarget = undefined;
+        const invalid = bpmInput.validity.badInput || bpm !== target?.initial &&
+            (!/^\d+(?:\.\d+)?$/.test(bpm) || !(bpmInput.valueAsNumber > 0));
+        updateBpm();
+        if (!target || !canEdit()) return;
+        if (invalid) { message(msg('editor.invalidBpm'), true); return; }
+        if (bpm !== target.initial) enqueue(() => ({ action: 'change_bpm', bpm, measure: target.measure, offset: target.offset }), undefined, { requiresEditMode: false });
+    };
+    function durationRatio() { return activeDuration.split('/').map(Number); }
     function playbackVoice() {
         return voiceFilter.value === 'all' ? undefined : currentVoice()?.id;
     }
@@ -202,13 +448,22 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
         rollPlayhead.setAttribute('data-position', playhead);
         return x;
     }
+    function updateSectionPosition(bar) {
+        if (!bar && !sectionPosition) return;
+        if (bar && sectionPosition && sectionPosition.id === bar.section &&
+            sectionPosition.index === bar.index && sectionPosition.playing === playbackActive) return;
+        sectionPosition = bar ? { id: bar.section, index: bar.index, playing: playbackActive } : null;
+        element.dispatchEvent(new CustomEvent('sectionpositionchange', { bubbles: true, detail: sectionPosition }));
+    }
     function displayPlayhead(follow = false, force = false) {
         if (!payload || destroyed) return;
         playhead = Math.max(0, Math.min(scoreEnd(), playhead));
         const bar = barAt(currentVoice(), playhead);
+        updateSectionPosition(bar);
         if (!bar) return;
         if (follow && Number(measure.value) !== bar.index + 1) {
             measure.value = bar.index + 1; cursor = [0, 1]; selected = undefined;
+            updateBarInfo();
             view.focus(undefined); syncDuration(); drawRoll();
         }
         const offset = Math.max(0, Math.min(value(bar.duration), playhead - value(bar.onset)));
@@ -234,13 +489,21 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
         const bar = currentBar();
         if (bar) seekTo(value(bar.onset) + value(cursor));
     }
-    function message(text, error = false) {
-        setContent(status, text); status.classList.toggle('error', error);
+    function message(text, error = false, routine = false) {
+        setContent(operationMessage, text);
+        operationMessage.classList.toggle('error', error);
+        operationMessage.toggleAttribute('data-routine-message', routine);
+    }
+    function showValidation(state, detail) {
+        validationState = state;
+        setContent(validationReport, detail);
+        view.setValidation(element.hasAttribute('data-studio-host') ? state : null);
     }
     function updateMode() {
         inputTools.hidden = !inputSource;
         setContent(mode, followInput() && inputSource ? msg('editor.followInput') : msg('editor.draftOutput'));
-        undo.disabled = !past.length; redo.disabled = !future.length;
+        setDisabled(undo, !past.length && 'noUndo');
+        setDisabled(redo, !future.length && 'noRedo');
     }
     function remember() {
         if (past.at(-1) !== draft) past.push(draft);
@@ -251,8 +514,9 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
         if (text !== draft && playbackActive) stopAudio();
         if (text !== draft && history) remember();
         draft = text; source.value = text; onChange(text); updateMode();
+        element.dispatchEvent(new Event('scoredraftchange', { bubbles: true }));
     }
-    function focusSelection(next) {
+    function focusSelection(next, reveal = true) {
         if (next && payload) {
             const bar = payload.voices.find((v) => v.id === next.voice)?.measures[next.measure];
             const tone = bar?.tones.find((t) => t.midi === next.midi && value(t.offset) <= value(next.offset) &&
@@ -263,19 +527,41 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
         if (next) {
             editedVoice = next.voice; measure.value = next.measure + 1; cursor = next.offset;
         }
+        if (element.hasAttribute('data-studio-host')) {
+            element.dispatchEvent(new CustomEvent('placementvoice', { bubbles: true, detail: editedVoice }));
+        }
+        updateBarInfo();
         syncDuration();
-        view.focus(next ?? (payload && { voice: editedVoice, measure: Number(measure.value) - 1, offset: cursor })); drawRoll();
+        view.focus(next ?? (payload && { voice: editedVoice, measure: Number(measure.value) - 1, offset: cursor }), reveal); drawRoll();
     }
     const view = createScoreView({
         editorTools: controls,
+        onOpen: () => element.dispatchEvent(new Event('openscorefile', { bubbles: true })),
+        wheelTarget: root,
+        onExpand: button => popup.toggle(button),
+        canDropMelody: () => editing && canEdit() && element.hasAttribute('data-studio-host'),
+        onMelodyDrop(id, voice, measure) {
+            if (editing && element.hasAttribute('data-studio-host')) {
+                element.dispatchEvent(new CustomEvent('melodydrop', { bubbles: true, detail: { id, voice, measure } }));
+            }
+        },
         seekGrid: () => Number(grid.value),
         onSelect: (next) => {
             const playing = playbackActive;
+            if (editing && restMode() && !playing && canEdit()) {
+                enterRest(next.offset, next);
+                return;
+            }
             focusSelection(next); seekFromCursor();
             if (canEdit() && !playing && next.midi !== null) sound(next.midi);
         },
         onSeek: (next) => {
-            editedVoice = next.voice; measure.value = next.measure + 1; cursor = ratio(Math.round(next.offset * Number(grid.value)), Number(grid.value));
+            const at = ratio(Math.round(next.offset * Number(grid.value)), Number(grid.value));
+            if (editing && restMode() && !playbackActive && canEdit()) {
+                enterRest(at, next);
+                return;
+            }
+            editedVoice = next.voice; measure.value = next.measure + 1; cursor = at;
             selected = undefined; focusSelection(undefined); seekFromCursor();
         },
         onChord: ({ measure, offset, chord }) => {
@@ -285,28 +571,35 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
     notation.append(view.element);
 
     function updateEditControls() {
-        const enabled = canEdit();
-        play.disabled = !enabled;
-        voiceFilter.disabled = !enabled;
-        append.disabled = !enabled;
-        partOptions.hidden = !enabled || payload.voices.length > 1;
+        const reason = scoreReason();
+        for (const control of [play, stop, voiceFilter, append, measure, bpmInput, ...pianoKeys.values()]) setDisabled(control, reason);
+        if (keyPanel.matches(':popover-open')) updateKeyPanel();
+        partOptions.hidden = Boolean(reason) || payload.voices.length > 1;
+        setDisabled(keyButton, reason || (!editing && 'editMode'));
         updateNoteButtons();
+        element.dispatchEvent(new Event('scoreavailabilitychange', { bubbles: true }));
     }
 
     function updateNoteButtons() {
-        noteDown.disabled = noteUp.disabled = !canEdit() || selected?.midi == null;
-        erase.disabled = !canEdit() || !selected;
+        const reason = scoreReason();
+        const noteReason = reason || (selected?.midi == null && 'selectNote');
+        setDisabled(noteDown, noteReason || (selected.midi === 0 && 'lowestPitch'));
+        setDisabled(noteUp, noteReason || (selected.midi === 127 && 'highestPitch'));
+        setDisabled(erase, noteReason);
+        setDisabled(inputMode, reason);
     }
 
     function syncDuration() {
-        duration.querySelector('[data-selected-duration]')?.remove();
-        const length = selected?.duration?.join('/');
-        if (length && !Array.from(duration.options).some(option => option.value === length)) {
-            const option = html('option', duration, length);
-            option.value = length;
-            option.dataset.selectedDuration = '';
+        activeDuration = (!restMode() && selected?.duration?.join('/')) || inputDuration;
+        const [n, d] = durationRatio();
+        let matched = false;
+        for (const [den, button] of lengthButtons) {
+            const active = n / d === 1 / den || n / d === 1.5 / den;
+            button.setAttribute('aria-pressed', String(active));
+            matched ||= active;
         }
-        duration.value = length || inputDuration;
+        setDisabled(dotted, !matched && 'noteLength');
+        dotted.setAttribute('aria-pressed', String(matched && n === 3));
         updateNoteButtons();
     }
 
@@ -318,41 +611,71 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
         if (payload?.voices.some(voice => voice.id === previous)) voiceFilter.value = previous;
     }
 
-    function accept(next) {
+    function accept(next, keepPage = false) {
+        documentState = 'open';
+        if (next.emptyArrangement) {
+            payload = undefined; selected = undefined; view.update([]); drawRoll();
+            updateSectionPosition(null);
+            showValidation(null, ''); updateEditControls(); updateMode(); message('');
+            element.dispatchEvent(new CustomEvent('scorepreview', { bubbles: true, detail: next }));
+            return;
+        }
         payload = next;
+        if (!keepPage) rollLayout = undefined;
         if (!next.voices.some(voice => voice.id === editedVoice)) editedVoice = next.voices[0].id;
         measure.max = currentVoice().measures.length;
         measure.value = Math.max(1, Math.min(Number(measure.value) || 1, Number(measure.max)));
         const bar = currentBar();
         if (value(cursor) > value(bar.duration)) cursor = bar.duration;
         updateVoiceFilter();
-        view.update([next], { voiceFilter: voiceFilter.value });
+        view.update([next], { voiceFilter: voiceFilter.value, keepPage });
         if (selected && selected.voice === editedVoice && selected.measure === Number(measure.value) - 1) {
             const tone = bar.tones.find((e) => e.midi === selected.midi && value(e.offset) === value(selected.offset));
             selected = tone ? { ...selected, ...tone } : undefined;
         } else selected = undefined;
-        focusSelection(selected);
+        focusSelection(selected, !keepPage);
         displayPlayhead();
         const errors = next.messages.filter((m) => m.startsWith('ERROR'));
         updateEditControls();
         if (needsAbcRepair()) showScoreView('abc');
-        message(errors.length ? errors.join(' · ') : msg('editor.studioApplied'), Boolean(errors.length));
+        const validation = next.validation;
+        if (validation) showValidation(validation.state, validation.details.join('\n') || msg('validation.passed'));
+        else showValidation('error', msg('validation.unavailable'));
+        message(errors.length ? errors.join(' · ') : msg('editor.studioApplied'), Boolean(errors.length), true);
         updateMode();
+        element.dispatchEvent(new CustomEvent('scorepreview', { bubbles: true, detail: next }));
     }
 
-    async function refresh() {
+    async function refresh(keepPage = true) {
         const ticket = ++revision;
         payload = undefined; selected = undefined;
+        updateSectionPosition(null);
+        bpmTarget = undefined;
+        updateBpm();
+        controller?.abort();
+        if (!draft?.trim()) {
+            if (documentState === 'opening') documentState = 'empty';
+            updateEditControls();
+            view.update([]);
+            showValidation(null, '');
+            drawRoll();
+            message('');
+            return;
+        }
+        controller = new AbortController();
+        showValidation('validating', msg('validation.checking'));
         updateEditControls();
-        controller?.abort(); controller = new AbortController();
-        message(msg('editor.refreshing'));
+        message(msg('editor.refreshing'), false, true);
         try {
             const next = await request({ action: 'preview', abc: draft }, controller.signal);
-            if (!destroyed && ticket === revision) accept(next);
+            if (!destroyed && ticket === revision) accept(next, keepPage);
         } catch (error) {
             if (error.name === 'AbortError' || ticket !== revision || destroyed) return;
+            documentState = 'open';
             payload = undefined; selected = undefined; view.update([{ error: error.message, source: draft }]);
-            drawRoll(); message(error.message, true);
+            showValidation('error', error.message);
+            updateEditControls();
+            drawRoll(); message(error.message, true, true);
         }
     }
     function cancelPending() {
@@ -360,24 +683,32 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
         epoch++; revision++; clearTimeout(timer); controller?.abort();
         releaseKeyboard();
     }
-    function enqueue(operation, after) {
+    function enqueue(operation, after, { requiresEditMode = true, allowUnavailableScore = false } = {}) {
         const currentEpoch = epoch;
-        chain = chain.then(async () => {
-            if (destroyed || currentEpoch !== epoch || !canEdit()) return;
+        const operationResult = chain.then(async () => {
+            if (destroyed || currentEpoch !== epoch || (requiresEditMode && !editing) || (!allowUnavailableScore && !canEdit())) return;
             const action = operation();
             if (!action) return;
             const ticket = ++revision;
             controller?.abort(); controller = new AbortController();
-            message(msg('editor.applying'));
+            showValidation('validating', msg('validation.checking'));
+            message(msg('editor.applying'), false, true);
             try {
                 const next = await request({ ...action, abc: draft }, controller.signal);
-                if (destroyed || currentEpoch !== epoch || ticket !== revision) return;
+                if (destroyed || (requiresEditMode && !editing) || currentEpoch !== epoch || ticket !== revision) return;
                 setFollowInput(false);
-                commit(next.source); accept(next); after?.(next);
+                commit(next.source); accept(next, true); after?.(next);
+                return true;
             } catch (error) {
-                if (error.name !== 'AbortError' && ticket === revision && !destroyed) message(error.message, true);
+                if (error.name !== 'AbortError' && ticket === revision && !destroyed) throw error;
+            } finally {
+                if (!destroyed && ticket === revision && validationState === 'validating' && payload?.validation) {
+                    showValidation(payload.validation.state, payload.validation.details.join('\n') || msg('validation.passed'));
+                }
             }
-        }).catch((error) => { if (!destroyed) message(msg('editor.error', { error: error.message }), true); });
+        });
+        chain = operationResult.catch(error => { if (!destroyed) message(error.message, true); });
+        return operationResult;
     }
     function paintAction(midi, at = cursor, length = durationRatio(), target = { voice: editedVoice, measure: Number(measure.value) - 1 }) {
         const bar = payload?.voices.find((v) => v.id === target.voice)?.measures[target.measure];
@@ -397,8 +728,17 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
         focusSelection(undefined);
         seekFromCursor();
     }
+    function enterRest(at, target) {
+        const length = durationRatio();
+        let action;
+        enqueue(() => { action = paintAction(null, at, length, target); return action; }, () => advanceCursor(action));
+    }
     function enterPitch(midi) {
         if (!canEdit()) return;
+        if (editing && writeMode.checked && restMode()) {
+            enterRest();
+            return;
+        }
         sound(midi);
         if (!writeMode.checked) return;
         let action;
@@ -419,7 +759,7 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
             action = painted && { ...painted, action: 'move',
                 oldOffset: target.offset, oldDuration: target.duration, erasePitch: tone?.midi ?? target.midi };
             return action;
-        }, () => focusSelection(action));
+        }, () => focusSelection(action, false));
     }
 
     function makeSvg(parent, tag, attrs, content) {
@@ -458,7 +798,7 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
         const part = currentVoice();
         const bar = currentBar();
         const unit = Number(grid.value);
-        const firstKey = keyboardPitches[0], lastKey = keyboardPitches.at(-1);
+        const firstKey = keyboardPitches[0] ?? 48, lastKey = keyboardPitches.at(-1) ?? 72;
         rollTrack.hidden = !bar || firstKey === undefined;
         if (rollTrack.hidden) { rollLayout = undefined; return; }
 
@@ -473,7 +813,8 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
             const end = scoreEnd([part]);
             const scale = Math.min(unit * 32, 8_000_000 / end);
             const height = rollRulerHeight + (lastMidi - firstMidi + 1) * rollRowHeight;
-            const recenter = rollLayout?.part.id !== part.id || rollLayout.firstMidi !== firstMidi || rollLayout.lastMidi !== lastMidi;
+            const sameRange = rollLayout?.part.id === part.id && rollLayout.firstKey === firstKey && rollLayout.lastKey === lastKey;
+            const previousTop = sameRange ? roll.scrollTop + (lastMidi - rollLayout.lastMidi) * rollRowHeight : undefined;
             rollLayout = { part, unit, firstKey, lastKey, firstMidi, lastMidi, end, scale, height };
             rollTrack.style.width = `${rollGutter + Math.ceil(end * scale)}px`;
             rollTrack.style.height = `${height}px`;
@@ -485,7 +826,9 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
                     fill: isBlack(midi) ? '#e7edf4' : '#fff', stroke: '#dce4ee', 'stroke-width': .5 });
                 makeSvg(rollKeys, 'text', { x: 5, y: y + 11, fill: '#41556c', 'font-size': 9 }, pitchName(midi));
             }
-            if (recenter) {
+            if (sameRange) {
+                roll.scrollTop = previousTop;
+            } else {
                 const pitches = bar.tones.filter(tone => tone.midi !== null).map(tone => tone.midi);
                 const center = pitches.length ? (Math.min(...pitches) + Math.max(...pitches)) / 2 : (firstKey + lastKey) / 2;
                 roll.scrollTop = rollRulerHeight + (lastMidi - center) * rollRowHeight - roll.clientHeight / 2;
@@ -574,13 +917,32 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
         measure.value = pos.bar.index + 1; cursor = pos.offset;
         focusSelection(undefined); seekFromCursor();
     }
+    function rollDropBar(event) {
+        if (!editing || !canEdit() || !rollLayout || !element.hasAttribute('data-studio-host') ||
+            !event.dataTransfer.types.includes(melodyDragType)) return;
+        const pos = rollPosition(event);
+        if (pos.x >= rollGutter && pos.x < rollGutter + rollLayout.end * rollLayout.scale) return pos.bar;
+    }
+    rollTrack.addEventListener('dragover', event => {
+        if (!rollDropBar(event)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+    });
+    rollTrack.addEventListener('drop', event => {
+        const bar = rollDropBar(event);
+        if (!bar) return;
+        event.preventDefault();
+        element.dispatchEvent(new CustomEvent('melodydrop', { bubbles: true, detail: {
+            id: event.dataTransfer.getData(melodyDragType), voice: editedVoice, measure: bar.index,
+        } }));
+    });
 
     rollTrack.addEventListener('contextmenu', event => event.preventDefault());
     rollTrack.addEventListener('pointerdown', event => {
         if (!canEdit() || !rollLayout || (event.button !== 0 && event.button !== 2)) return;
         const note = event.target.closest('[data-roll-note]');
         const pos = rollPosition(event);
-        if (playbackActive || pos.ruler) {
+        if (!editing || playbackActive || pos.ruler) {
             seekRollPosition(pos);
             event.preventDefault(); return;
         }
@@ -598,12 +960,22 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
         const pos = rollPosition(event);
         const moved = Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y) > 4;
         const sel = drag.original;
+        if (restMode() && !drag.erase) {
+            if (!moved && pos.x >= rollGutter && pos.x < rollGutter + rollLayout.end * rollLayout.scale) {
+                enterRest(pos.offset, { voice: editedVoice, measure: pos.bar.index });
+            }
+            return;
+        }
         if (!sel) {
             seekRollPosition(pos);
             if (drag.erase) {
                 const target = { voice: editedVoice, measure: pos.bar.index };
                 enqueue(() => paintAction(null, pos.offset, durationRatio(), target));
-            } else enterPitch(pos.midi);
+            } else {
+                sound(pos.midi);
+                const action = paintAction(pos.midi, pos.offset, durationRatio(), { voice: editedVoice, measure: pos.bar.index });
+                if (action) enqueue(() => action, () => { focusSelection(action); seekFromCursor(); });
+            }
             return;
         }
         focusSelection(sel); seekFromCursor(); sound(sel.midi);
@@ -636,23 +1008,24 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
         if (!width) return false;
         const whiteCount = Math.min(whiteNotes.length, Math.max(15, Math.ceil(width / 36)));
         const lastStart = whiteNotes.length - whiteCount;
-        const first = Math.min(keyboardStart, lastStart);
+        const centerInset = Math.round((whiteCount - 1) / 2 - (whiteKeyLetters.indexOf('f') + .5));
+        firstComputerWhite ??= Math.min(whiteNotes.indexOf(48), lastStart) + centerInset;
+        const first = Math.max(0, Math.min(firstComputerWhite - centerInset, lastStart));
         const firstMidi = whiteNotes[first];
         const lastMidi = whiteNotes[first + whiteCount - 1];
-        keyboardRange.max = lastStart;
-        keyboardRange.value = first;
-        keyboardRange.setAttribute('aria-valuetext', `${pitchName(firstMidi)} – ${pitchName(lastMidi)}`);
-        keyboardOverview.style.setProperty('--keyboard-window-left', `${100 * first / whiteNotes.length}%`);
-        keyboardOverview.style.setProperty('--keyboard-window-width', `${100 * whiteCount / whiteNotes.length}%`);
-        const middle = first + (whiteCount - 1) / 2;
-        const middlePitch = (whiteNotes[Math.floor(middle)] + whiteNotes[Math.ceil(middle)]) / 2;
-        computerStart = Math.round(middlePitch - computerKeyCenter);
-        const layout = `${firstMidi}:${lastMidi}:${computerStart}`;
+        const lastComputerWhite = firstComputerWhite + whiteKeyLetters.length - 1;
+        keyboardRange.max = whiteNotes.length - whiteKeyLetters.length;
+        keyboardRange.value = firstComputerWhite;
+        keyboardRange.setAttribute('aria-valuetext', `${pitchName(whiteNotes[firstComputerWhite])} – ${pitchName(whiteNotes[lastComputerWhite])}`);
+        keyboardOverview.style.setProperty('--keyboard-window-left', `${100 * firstComputerWhite / whiteNotes.length}%`);
+        keyboardOverview.style.setProperty('--keyboard-window-width', `${100 * whiteKeyLetters.length / whiteNotes.length}%`);
+        const layout = `${firstMidi}:${lastMidi}:${firstComputerWhite}`;
         if (layout === keyboardLayout) return false;
         keyboardLayout = layout;
         keyboardPitches = Array.from({ length: lastMidi - firstMidi + 1 }, (_, index) => firstMidi + index);
         keyboard.replaceChildren();
         pianoKeys.clear();
+        computerPitches.clear();
         const keys = html('div', keyboard, undefined, 'keys');
         keys.style.setProperty('--white-keys', whiteCount);
         let whites = 0;
@@ -662,12 +1035,15 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
             pianoKeys.set(midi, key);
             key.style.left = `${100 * (black ? whites - .31 : whites) / whiteCount}%`;
             setTranslatedAttribute(key, 'aria-label', msg('editor.pianoKey', { pitch: pitchName(midi) }));
-            const computerKey = computerKeys[midi - computerStart];
+            const letterIndex = first + whites - firstComputerWhite;
+            const computerKey = (black ? blackKeyLetters : whiteKeyLetters)[letterIndex];
+            if (computerKey) computerPitches.set(computerKey, midi);
             if (computerKey) html('span', key, computerKey.toUpperCase(), 'computer-key');
             if (!black) html('span', key, pitchName(midi), midi % 12 === 0 ? 'key-pitch octave-pitch' : 'key-pitch');
-            key.toggleAttribute('data-first-key', midi === computerStart);
+            key.toggleAttribute('data-first-key', computerKey === 'a');
             if (computerKey) setTranslatedAttribute(key, 'title', msg('editor.computerKey', { pitch: pitchName(midi), key: computerKey.toUpperCase() }));
             else key.title = pitchName(midi);
+            setDisabled(key, scoreReason());
             key.addEventListener('click', () => enterPitch(midi));
             if (!black) whites++;
         }
@@ -675,7 +1051,7 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
         return true;
     }
     function showKeyboardRange(first) {
-        keyboardStart = Math.max(0, Math.min(Number(keyboardRange.max), Math.round(first)));
+        firstComputerWhite = Math.max(0, Math.min(Number(keyboardRange.max), Math.round(first)));
         drawKeyboard(); drawRoll();
     }
     const overviewPosition = event => {
@@ -703,13 +1079,17 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
         if (active === playbackActive) return;
         playbackActive = active;
         root.dataset.playbackState = active ? 'playing' : 'stopped';
+        const label = msg(active ? 'editor.pause' : 'editor.play');
+        setTranslatedAttribute(play, 'aria-label', label);
+        setTranslatedAttribute(play, 'title', label);
+        play.firstElementChild.textContent = active ? '⏸︎' : '▶';
         element.dispatchEvent(new CustomEvent('playbackchange', { detail: active }));
     }
     function stopAudio(rememberPosition = true) {
         if (rememberPosition && playbackActive) playhead = playingPosition();
         scorePlayback.stop();
         setPlaybackActive(false);
-        play.disabled = !canEdit();
+        for (const control of [play, stop]) setDisabled(control, scoreReason());
         displayPlayhead();
     }
     function sound(midi) {
@@ -723,7 +1103,7 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
         const end = scoreEnd(parts);
         if (playhead >= end - 1e-8) playhead = 0;
         setPlaybackActive(true);
-        play.disabled = true; displayPlayhead(true, true);
+        displayPlayhead(true, true);
         message(msg(allVoices ? 'editor.playingAll' : 'editor.playingSelected'));
         void scorePlayback.play({
             score: payload, from: playhead, voiceId, referencePart: currentVoice(),
@@ -738,11 +1118,12 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
 
     source.addEventListener('input', () => {
         cancelPending(); setFollowInput(false); commit(source.value);
+        showValidation('validating', msg('validation.checking'));
         timer = setTimeout(refresh, 180);
     });
     load.addEventListener('click', () => {
         if (!inputSource) return;
-        cancelPending(); playhead = 0; selected = undefined; cursor = [0, 1]; measure.value = 1; commit(inputSource); setFollowInput(true); updateMode(); refresh();
+        cancelPending(); playhead = 0; selected = undefined; cursor = [0, 1]; measure.value = 1; commit(inputSource); setFollowInput(true); updateMode(); refresh(false);
     });
     undo.addEventListener('click', () => {
         if (!past.length) return;
@@ -770,65 +1151,141 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
     grid.addEventListener('change', drawRoll);
     addPart.addEventListener('click', () => enqueue(() => ({ action: 'add_voice', voice: editedVoice,
         name: partName.value.trim(), clef: partClef.value }), (next) => {
-        voiceFilter.value = next.addedVoice;
-        view.setVoiceFilter(next.addedVoice);
+        voiceFilter.value = 'all';
+        view.setVoiceFilter('all');
         partOptions.open = false;
         editedVoice = next.addedVoice; measure.value = 1; changeBar();
     }));
     append.addEventListener('click', () => enqueue(() => ({ action: 'append' }), () => { measure.value = Number(measure.max); changeBar(); }));
     noteDown.addEventListener('click', () => changePitch(-1)); noteUp.addEventListener('click', () => changePitch(1));
-    duration.addEventListener('change', () => {
-        if (!selected) { inputDuration = duration.value; return; }
-        const target = { ...selected }; const length = durationRatio();
+    function changeDuration(den, dot) {
+        const length = ratio(dot ? 3 : 1, dot ? den * 2 : den);
+        if (!selected || restMode()) { inputDuration = length.join('/'); syncDuration(); return; }
+        const target = { ...selected };
         let action;
         enqueue(() => {
             const painted = paintAction(target.midi, target.offset, length, target);
             action = painted && { ...painted, action: 'move',
                 oldOffset: target.offset, oldDuration: target.duration, erasePitch: target.midi };
             return action;
-        }, () => focusSelection(action));
+        }, () => focusSelection(action, false));
+    }
+    function setRestMode(enabled) {
+        inputMode.querySelector(enabled ? '[value=rest]' : '[value=note]').checked = true;
+        noteLength.toggleAttribute('data-rest-mode', enabled);
+        setTranslatedAttribute(noteLength, 'aria-label', msg(enabled ? 'editor.restDuration' : 'editor.duration'));
+        for (const button of lengthButtons.values()) {
+            const label = msg((enabled ? 'restDuration.' : 'duration.') + button.dataset.durationName);
+            setTranslatedAttribute(button, 'aria-label', label);
+            setTranslatedAttribute(button, 'title', label);
+        }
+        const dotLabel = msg(enabled ? 'editor.dottedRest' : 'editor.dotted');
+        setTranslatedAttribute(dotted, 'aria-label', dotLabel);
+        setTranslatedAttribute(dotted, 'title', dotLabel);
+    }
+    inputMode.addEventListener('change', event => {
+        const enabled = event.target.value === 'rest';
+        if (enabled) inputDuration = activeDuration;
+        setRestMode(enabled);
+        focusSelection(undefined);
     });
     erase.addEventListener('click', () => {
         const target = selected ? { ...selected } : { voice: editedVoice, measure: Number(measure.value) - 1, offset: cursor, duration: durationRatio() };
         enqueue(() => ({ ...paintAction(null, target.offset, target.duration, target), action: 'erase', erasePitch: target.midi }));
     });
     let scoreView = 'staff';
+    let studioView;
     function showScoreView(selectedView) {
         scoreView = selectedView;
+        if (element.hasAttribute('data-studio-host')) studioView = selectedView;
         root.dataset.scoreView = scoreView;
+        sectionPane.hidden = scoreView !== 'sections';
         notation.hidden = scoreView !== 'staff';
         roll.hidden = scoreView !== 'roll';
         abcPanel.hidden = scoreView !== 'abc';
-        if (scoreView === 'abc') releaseKeyboard();
-        for (const [tab, mode] of [[staffTab, 'staff'], [rollTab, 'roll'], [abcTab, 'abc']]) {
+        if (scoreView === 'abc' || scoreView === 'sections') releaseKeyboard();
+        for (const [tab, mode] of viewTabs) {
             tab.setAttribute('aria-pressed', String(scoreView === mode));
         }
         if (!roll.hidden) drawRoll();
         displayPlayhead(true, true);
+        if (element.hasAttribute('data-studio-host')) element.dispatchEvent(new Event('scoreviewchange', { bubbles: true }));
     }
-    function setStudioHost(active) {
-        if (active) closeDialog();
+    function setStudioHost(active, library) {
+        popup.close();
+        melodyLibrary = active ? library : undefined;
         element.toggleAttribute('data-studio-host', active);
+        view.setValidation(active ? validationState : null);
+        sectionTab.hidden = !active;
+        if (active) showScoreView(studioView ?? (draft.trim() ? 'sections' : 'staff'));
+        else if (scoreView === 'sections') showScoreView('staff');
+        scoreMode.hidden = !active;
+        setEditing(!active);
     }
-    staffTab.addEventListener('click', () => showScoreView('staff'));
-    rollTab.addEventListener('click', () => showScoreView('roll'));
-    abcTab.addEventListener('click', () => showScoreView('abc'));
+    function updatePianoVisibility() {
+        const inStudio = element.hasAttribute('data-studio-host');
+        pianoDivider.hidden = !inStudio || !editing;
+        const expanded = !inStudio || !pianoCollapsed;
+        keyboardBar.hidden = keyboard.hidden = !editing || !expanded;
+        pianoToggle.setAttribute('aria-expanded', String(expanded));
+        const label = msg(expanded ? 'editor.collapsePiano' : 'editor.expandPiano');
+        setTranslatedAttribute(pianoToggle, 'aria-label', label);
+        setTranslatedAttribute(pianoToggle, 'title', label);
+    }
+    pianoToggle.addEventListener('click', () => {
+        pianoCollapsed = !pianoCollapsed;
+        updatePianoVisibility();
+    });
+    updatePianoVisibility();
+    function setEditing(enabled) {
+        editing = enabled;
+        setRestMode(false);
+        scoreMode.querySelector(enabled ? '[value=edit]' : '[value=view]').checked = true;
+        keyButton.hidden = !element.hasAttribute('data-studio-host');
+        keyPanel.hidePopover();
+        updateEditControls();
+        element.dispatchEvent(new Event('editmodechange', { bubbles: true }));
+        updatePianoVisibility();
+        for (const section of [editActions, undo, redo]) section.hidden = !enabled;
+        source.readOnly = !enabled;
+        setDisabledHint(source, !enabled && 'editMode');
+        rollDrag = undefined;
+        releaseKeyboard();
+        view.element.toggleAttribute('data-edit-score-title', enabled && element.hasAttribute('data-studio-host'));
+        view.setChordEditing(enabled);
+    }
+    scoreMode.addEventListener('change', event => setEditing(event.target.value === 'edit'));
+    for (const [tab, mode] of viewTabs) {
+        tab.dataset.scoreMode = mode;
+        tab.addEventListener('click', () => showScoreView(mode));
+    }
     showScoreView(scoreView);
-    play.addEventListener('click', playFromPlayhead); stop.addEventListener('click', () => {
-        stopAudio(); displayPlayhead(true, true); message(msg('editor.stopped'));
+    play.addEventListener('click', () => {
+        if (playbackActive) {
+            stopAudio();
+            message(msg('editor.paused'));
+        } else playFromPlayhead();
+    });
+    stop.addEventListener('click', () => {
+        playhead = 0;
+        stopAudio(false);
+        displayPlayhead(true, true);
+        message(msg('editor.stopped'));
     });
     root.addEventListener('keydown', (event) => {
-        if (['TEXTAREA', 'INPUT', 'SELECT'].includes(event.target.tagName)) return;
+        if (!editing) return;
+        const code = event.code?.startsWith('Key') ? event.code.slice(3).toLowerCase() : event.key.toLowerCase();
+        if (event.target === keyboardRange) {
+            if (!computerPitches.has(code)) return;
+        } else if (['TEXTAREA', 'INPUT', 'SELECT'].includes(event.target.tagName)) return;
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); (event.shiftKey ? redo : undo).click(); return; }
-        if (scoreView === 'abc') return;
+        if (scoreView === 'abc' || scoreView === 'sections') return;
         if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); erase.click(); return; }
         if (event.key === 'ArrowUp' || event.key === 'ArrowDown') { event.preventDefault(); changePitch(event.key === 'ArrowUp' ? 1 : -1); return; }
-        const code = event.code?.startsWith('Key') ? event.code.slice(3).toLowerCase() : event.key.toLowerCase();
-        const key = computerKeys.indexOf(code);
-        if (key >= 0 && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const midi = computerPitches.get(code);
+        if (midi !== undefined && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {
             event.preventDefault();
             if (pressedKeys.has(code)) return;
-            const midi = computerStart + key;
             pressedKeys.set(code, midi);
             showPressedKeys();
             enterPitch(midi);
@@ -859,22 +1316,62 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
     const unsubscribeLocale = onLocaleChange(() => {
         element.lang = getLocale();
         translateTree(shadow);
-        if (dialog) translateTree(dialog);
     });
     return {
         element,
-        attach(parent) { parent.append(dialog ? placeholder : element); },
+        attach(parent) { if (element.parentNode !== parent) parent.append(element); popup.restore(); },
         getDraft() { return draft; },
+        rename(name) {
+            const abc = withScoreTitle(draft, name);
+            if (abc === draft) return;
+            cancelPending(); setFollowInput(false); commit(abc); void refresh();
+        },
+        sectionPosition() { return sectionPosition; },
+        inSectionView() { return scoreView === 'sections'; },
+        sectionPreview() { return payload?.source === draft ? payload : undefined; },
+        sectionError() { return validationState === 'error' ? validationReport.textContent : ''; },
+        documentState() { return documentState; },
+        sectionHistory() { return { undo: past.length > 0, redo: future.length > 0 }; },
+        restoreSection(direction) { (direction === 'undo' ? undo : redo).click(); },
+        editSection(action, expected) {
+            return enqueue(() => {
+                if (draft !== expected) throw Error(t('editor.sectionChanged'));
+                return { ...action, action: 'section_edit' };
+            }, undefined, { requiresEditMode: false, allowUnavailableScore: true });
+        },
+        seekToBar(index) {
+            if (!currentVoice()?.measures[index]) return;
+            measure.value = index + 1;
+            changeBar();
+        },
+        openSectionPart(id, index) {
+            if (!payload?.voices.some(v => v.id === id)) return;
+            setEditing(true); editedVoice = id;
+            voiceFilter.value = id; view.setVoiceFilter(id);
+            measure.value = index + 1; changeBar(); showScoreView('staff');
+        },
+        placementReason() { return !editing ? 'editMode' : scoreReason(); },
+        continuationReason,
+        hasDraftNotes() { return !continuationReason(); },
+        closeOverview() { popup.close(); },
+        whenEditsSettled() { return chain; },
         rebind(callbacks) {
             onChange = callbacks.onChange;
             followInput = callbacks.followInput;
             setFollowInput = callbacks.setFollowInput;
             updateMode();
         },
-        loadDraft(text) { cancelPending(); playhead = 0; selected = undefined; cursor = [0, 1]; measure.value = 1;
-            commit(text, false); past.length = future.length = 0; updateMode(); refresh(); },
-        resume() { updateMode(); if (!payload) void refresh(); },
-        togglePlayback() { (playbackActive ? stop : play).click(); },
+        loadDraft(text, { opening = false } = {}) {
+            cancelPending(); playhead = 0; selected = undefined; cursor = [0, 1]; measure.value = 1;
+            documentState = text.trim() ? 'opening' : 'empty';
+            commit(text, false); past.length = future.length = 0; updateMode(); refresh(false);
+            if (opening) {
+                studioView = text.trim() ? 'sections' : 'staff';
+                if (element.hasAttribute('data-studio-host')) showScoreView(studioView);
+            }
+        },
+        resume() { updateMode(); if (!payload || payload.source !== draft || validationState === 'validating') void refresh(); },
+        togglePlayback() { play.click(); },
         onPlaybackChange(callback) {
             const listener = event => callback(event.detail);
             element.addEventListener('playbackchange', listener);
@@ -882,7 +1379,25 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
             return () => element.removeEventListener('playbackchange', listener);
         },
         setStudioHost,
-        suspend() { closeDialog(); cancelPending(); },
+        setEditing,
+        placementVoices() { return { voices: payload?.voices ?? [], selected: editedVoice }; },
+        selectPlacementVoice(id) {
+            if (!payload?.voices.some(voice => voice.id === id)) return;
+            editedVoice = id;
+            if (voiceFilter.value !== 'all' && voiceFilter.value !== id) {
+                voiceFilter.value = 'all';
+                view.setVoiceFilter('all');
+            }
+            changeVoice();
+        },
+        isEditing() { return editing && element.hasAttribute('data-studio-host'); },
+        insertMelody(melody, sourceVoice, barIndex, targetVoice = editedVoice) {
+            if (!editing || !element.hasAttribute('data-studio-host')) throw Error(t('editor.enableEdit'));
+            if (!canEdit()) throw Error(status.textContent);
+            return enqueue(() => ({ action: 'insert_melody', melody, sourceVoice, voice: targetVoice, measure: barIndex }),
+                () => { editedVoice = targetVoice; measure.value = barIndex + 1; changeBar(); });
+        },
+        suspend() { keyPanel.hidePopover(); popup.close(); cancelPending(); },
         update(results) {
             const result = results[0]; if (!result) return;
             const changedInput = inputSource && result.inputSource && inputSource !== result.inputSource;
@@ -894,7 +1409,7 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
             updateMode();
         },
         destroy() { unsubscribeLocale(); destroyed = true; keyboardResize.disconnect(); cancelAnimationFrame(rollScrollFrame);
-            closeDialog(); cancelPending(); window.removeEventListener('blur', releaseKeyboard);
+            popup.close(); cancelPending(); window.removeEventListener('blur', releaseKeyboard);
             scorePlayback.destroy(); view.destroy(); element.remove(); },
     };
 }

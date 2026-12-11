@@ -195,7 +195,15 @@
             "main_theme": {
                 "name": "메인 테마",
                 "tooltip": "곡의 메인 멜로디입니다. chorus나 특정 구간 이름이 없어도 사용할 수 있습니다."
-            }
+            },
+            "manual_melody": { "name": "적용할 멜로디" },
+            "manual_voice": { "name": "적용할 성부" },
+            "manual_start": { "name": "이전 프로젝트 시작 마디" },
+            "manual_end": { "name": "이전 프로젝트 끝 마디" },
+            "manual_cot": { "name": "악보 적용 생성 방식" },
+            "automatic_overlay": { "name": "적용 구간 자동 선택" },
+            "manual_source_voice": { "name": "원본 허밍 성부" },
+            "existing_score_cot": { "name": "기존 악보 생성 방식" }
         },
         "outputs": {
             "0": {
@@ -283,6 +291,7 @@
         "display_name": "YuE2 필수 구조 ABC 생성",
         "description": "사용 중인 멜로디 구간을 포함한 ABC를 생성하고 배치를 검증합니다.",
         "inputs": {
+            "continuation_abc": { "name": "이어 쓸 악보" },
             "clip": {
                 "name": "CLIP"
             },
@@ -325,7 +334,8 @@
             },
             "main_theme": {
                 "name": "메인 테마"
-            }
+            },
+            "reference_abc": { "name": "참고할 ABC" }
         },
         "outputs": {
             "0": {

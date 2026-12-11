@@ -3,13 +3,14 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from ..i18n import translate
-from ..abc.model import Score, Measure, Note, Rest, ChordSymbol, SourceSpan, Voice, ContextChange
+from ..abc.model import Score, Measure, Note, ChordSymbol, SourceSpan, Voice, ContextChange
 from ..abc.parser import parse_abc, parse_key
 from ..abc.serializer import rewrite_measures
 from ..abc.validation import require_valid, validate_score, format_validation
 from ..theory.harmony import parse_chord, score_chord_fit, build_progressions
 from ..theory.key_detection import MelodyAnalysis
 from .anchors import MelodyAnchor
+from .motif import measure_grid, melody_tones, meter_summary
 from .variation import Tone, generate_variation
 
 NATIVE_DURATIONS = (48,32,24,16,12,8,6,4,3,2,1)
@@ -22,36 +23,20 @@ class CompositionResult:
     validation_report: str
 
 
-def _tones(score: Score, source_voice: str) -> tuple[tuple[Tone, ...], tuple[Measure, ...]]:
-    if source_voice == 'auto':
-        sounding = [v for v in score.voices if any(b.notes for b in v.measures)]
-        if len(sounding) != 1:
-            raise ValueError('Select source_voice explicitly for ABC with multiple or no sounding voices')
-        voice = sounding[0]
-    else:
-        voice = score.voice(source_voice)
-    bars = voice.measures
-    if not bars or not any(b.notes for b in bars):
-        raise ValueError('Anchor source has no notes')
-    tones: list[Tone] = []
-    for bar in bars:
-        for event in bar.events:
-            if isinstance(event,ChordSymbol):
-                continue
-            if isinstance(event,Note) and event.tie_from_previous:
-                previous = tones[-1]
-                tones[-1] = replace(previous,duration=previous.duration+event.duration)
-            else:
-                tones.append(Tone(event.onset,event.duration,event.midi if isinstance(event,Note) else None))
-    return tuple(tones),bars
+class FitMismatchError(ValueError):
+    pass
 
 
 def _fit(tones: tuple[Tone, ...], source: tuple[Measure, ...], target: tuple[Measure, ...], policy: str) -> tuple[Tone, ...]:
     actual = sum((b.duration for b in source),Fraction())
     expected = sum((b.duration for b in target),Fraction())
     if policy!='stretch_rhythm':
-        source_grid = tuple((b.duration,b.meter) for b in source)
-        target_grid = tuple((b.duration,b.meter) for b in target)
+        source_grid = measure_grid(source)
+        target_grid = measure_grid(target)
+        if policy == 'strict':
+            if source_grid != target_grid:
+                raise FitMismatchError()
+            return tones
         if policy=='repeat' and expected/actual == int(expected/actual):
             compatible = source_grid*int(expected/actual)==target_grid
         elif policy=='truncate':
@@ -59,11 +44,7 @@ def _fit(tones: tuple[Tone, ...], source: tuple[Measure, ...], target: tuple[Mea
         else:
             compatible = source_grid==target_grid[:len(source)]
         if not compatible:
-            raise ValueError('Strict length/meter mismatch: fit policy cannot silently change bar grids; use stretch_rhythm explicitly')
-    if policy == 'strict':
-        if actual!=expected or tuple((b.duration,b.meter) for b in source)!=tuple((b.duration,b.meter) for b in target):
-            raise ValueError(f'Strict length/meter mismatch: anchor {len(source)} bars/{actual}, target {len(target)} bars/{expected}')
-        return tones
+            raise FitMismatchError()
     if policy == 'pad_rest':
         if actual>expected:
             raise ValueError('pad_rest cannot shorten an anchor')
@@ -106,7 +87,7 @@ def _note_name(midi: int | None) -> str:
 
 def _emit_bar(bar: Measure, tones: tuple[Tone, ...], start: Fraction,
               unit: Fraction, chords: tuple[ChordSymbol, ...],
-              contexts: tuple[tuple[ContextChange,str], ...] = ()) -> str:
+              contexts: tuple[tuple[ContextChange,str], ...] = (), *, fractional_lengths=False) -> str:
     end = start+bar.duration
     points = {start,end}
     points.update(t.onset for t in tones if start<t.onset<end)
@@ -114,14 +95,14 @@ def _emit_bar(bar: Measure, tones: tuple[Tone, ...], start: Fraction,
     chord_map = {c.onset-bar.onset+start:c.text for c in chords}
     points.update(chord_map)
     context_map: dict[Fraction,list[str]] = {}
-    for change,text in contexts:
+    for change,marker in contexts:
         at = change.onset-bar.onset+start
         if not start<=at<=end:
             raise ValueError('Context change falls outside edited measure')
-        context_map.setdefault(at,[]).append(text)
+        context_map.setdefault(at,[]).append(marker)
     points.update(context_map)
     positions = sorted(points)
-    text = []
+    text: list[str] = []
     def emit_markers(at: Fraction) -> None:
         text.extend(context_map.get(at,()))
         if at in chord_map:
@@ -133,6 +114,10 @@ def _emit_bar(bar: Measure, tones: tuple[Tone, ...], start: Fraction,
             raise ValueError(f'Anchor has uncovered interval {a}..{b}')
         units = (b-a)/unit
         if units.denominator != 1:
+            if fractional_lengths:
+                tied = tone.midi is not None and b < tone.onset + tone.duration
+                text.append(_note_name(tone.midi) + str(units) + ('-' if tied else ''))
+                continue
             raise ValueError(f'Anchor duration {b-a} cannot use native base L:{unit}; finer grid required')
         remaining = int(units)
         while remaining:
@@ -155,7 +140,7 @@ def _bar_signature(bar: Measure) -> tuple:
 
 
 def _sounding_signature(bars: tuple[Measure, ...]) -> tuple:
-    result = []
+    result: list[tuple[int, Fraction, Fraction]] = []
     for bar in bars:
         for n in bar.notes:
             if n.tie_from_previous:
@@ -167,14 +152,17 @@ def _sounding_signature(bars: tuple[Measure, ...]) -> tuple:
 
 
 def _harmony_fit(score: Score, voice_id: str, bars: tuple[Measure, ...], tones: tuple[Tone, ...], locale: str = 'en') -> tuple[float, list[str]]:
-    active = None
-    fits = []
-    warnings = []
+    voice = next((voice for voice in score.voices if voice.id == voice_id), None)
+    if voice is None:
+        return .5, []
+    active: str | None = None
+    fits: list[float] = []
+    warnings: list[str] = []
     start = bars[0].onset
     notes = tuple(Note(t.midi,'C',None,t.onset+start,t.duration,False,False,SourceSpan(0,0))
                   for t in tones if t.midi is not None)
-    for bar in score.voice(voice_id).measures:
-        points = [(bar.onset,active)]
+    for bar in voice.measures:
+        points: list[tuple[Fraction, str | None]] = [(bar.onset,active)]
         for c in bar.chords:
             active = c.text
             if points[-1][0]==c.onset:
@@ -206,7 +194,8 @@ def _analysis_of_fitted_tones(base: Score, bars: tuple[Measure, ...], tones: tup
 
 
 def compose_song(base_abc: str, anchors: tuple[MelodyAnchor, ...], global_key: str = '',
-                 transpose_policy: str = 'suggest', strictness: str = 'strict', locale: str = 'en') -> CompositionResult:
+                 transpose_policy: str = 'suggest', strictness: str = 'strict', locale: str = 'en',
+                 *, native: bool = True, fractional_lengths: bool = False) -> CompositionResult:
     if strictness not in ('strict','warnings_as_errors'):
         raise ValueError('strictness must be strict or warnings_as_errors')
     if transpose_policy not in ('none','suggest','automatic_nearest'):
@@ -214,7 +203,7 @@ def compose_song(base_abc: str, anchors: tuple[MelodyAnchor, ...], global_key: s
     if not isinstance(anchors,tuple) or not all(isinstance(a,MelodyAnchor) for a in anchors):
         raise TypeError('Expected an anchor collection')
     base = parse_abc(base_abc)
-    require_valid(base,native=True)
+    require_valid(base,native=native)
     if (anchors and not any(s.name!='unsectioned' for s in base.sections)
             and any(anchor.start_measure is None for anchor in anchors)):
         raise ValueError('Base plan needs named sections from a complete YuE2 ABC plan')
@@ -222,7 +211,7 @@ def compose_song(base_abc: str, anchors: tuple[MelodyAnchor, ...], global_key: s
     report = [translate('compose.global', locale, key=key.text if key else translate('compose.localKeys', locale)), translate('compose.anchors', locale)]
     if not anchors:
         report.append(translate('compose.noAnchors', locale))
-    warnings: list[str] = [i.message for i in validate_score(base,native=True) if i.severity=='warning']
+    warnings: list[str] = [i.message for i in validate_score(base,native=native) if i.severity=='warning']
     edits = {}
     expected: dict[tuple[str,int,int],tuple[Tone, ...]] = {}
     preserved_chords: dict[tuple[str,int],tuple] = {}
@@ -247,7 +236,7 @@ def compose_song(base_abc: str, anchors: tuple[MelodyAnchor, ...], global_key: s
             sources[section.id] = abc
             selected = section.range_for(anchor.target_voice)
             if anchor.start_measure is not None:
-                if not selected.start_measure <= anchor.start_measure < anchor.end_measure <= selected.end_measure:
+                if anchor.end_measure is None or not selected.start_measure <= anchor.start_measure < anchor.end_measure <= selected.end_measure:
                     raise ValueError(f'{section.id}: anchor measure range is outside its section')
                 selected = replace(selected,start_measure=anchor.start_measure,end_measure=anchor.end_measure)
                 report.append(translate('compose.range', locale, start=selected.start_measure+1, end=selected.end_measure))
@@ -265,12 +254,19 @@ def compose_song(base_abc: str, anchors: tuple[MelodyAnchor, ...], global_key: s
                 report.append(translate('compose.context', locale, count=marker_count))
             source = parse_abc(abc)
             require_valid(source)
-            tones,source_bars = _tones(source,anchor.source_voice)
+            tones,source_bars = melody_tones(source, anchor.source_voice)
             source_tempos = [c.value for c in source.changes if c.kind=='Q']
             target_tempos = [c.value for c in base.changes if c.kind=='Q' and c.voice_id in (None,anchor.target_voice) and c.onset<=bars[0].onset]
             if source_tempos and target_tempos and source_tempos[0]!=target_tempos[-1]:
                 warnings.append(translate('compose.tempoWarning', locale, section=section.id))
-            tones = _fit(tones,source_bars,bars,anchor.fit_policy)
+            try:
+                tones = _fit(tones,source_bars,bars,anchor.fit_policy)
+            except FitMismatchError as error:
+                raise FitMismatchError(translate(
+                    'compose.sectionFit', locale, section=section.id, voice=anchor.target_voice,
+                    source_bars=len(source_bars), source_meter=meter_summary(source_bars),
+                    target_bars=len(bars), target_meter=meter_summary(bars),
+                )) from error
             report.append(translate('compose.length', locale, source=len(source_bars), target=len(bars), policy=anchor.fit_policy))
             target_key = key or bars[0].key
             source_key = source_bars[0].key
@@ -330,14 +326,15 @@ def compose_song(base_abc: str, anchors: tuple[MelodyAnchor, ...], global_key: s
                         raw = c.span.text(base.source)
                         newline = '\r\n' if '\r\n' in base.source else '\n'
                         contexts.append((c,raw if raw.startswith('[') else newline+raw+newline))
-                edits[(anchor.target_voice,b.index)] = _emit_bar(b,tones,start,_unit_at(base,anchor.target_voice,b.onset),chords,tuple(contexts))
+                edits[(anchor.target_voice,b.index)] = _emit_bar(b,tones,start,_unit_at(base,anchor.target_voice,b.onset),
+                                                                chords,tuple(contexts),fractional_lengths=fractional_lengths)
                 if anchor.harmony_policy in ('keep_base','recommend_only'):
                     preserved_chords[(anchor.target_voice,b.index)] = tuple((c.text,c.onset) for c in b.chords)
                 start += b.duration
             expected[(anchor.target_voice,selected.start_measure,selected.end_measure)] = tones
     result_text = rewrite_measures(base,edits)
     final = parse_abc(result_text)
-    require_valid(final,native=True)
+    require_valid(final,native=native)
     if _context_signature(final)!=_context_signature(base):
         raise ValueError('Internal invariant failure: key/meter/tempo/unit timeline changed')
     for (voice_id,index),chords in preserved_chords.items():
@@ -350,12 +347,12 @@ def compose_song(base_abc: str, anchors: tuple[MelodyAnchor, ...], global_key: s
         for b in v.measures:
             if (v.id,b.index) not in edits and _bar_signature(b)!=_bar_signature(after.measures[b.index]):
                 raise ValueError(f'Internal invariant failure: non-target {v.id} bar {b.index+1} changed')
-    for (voice_id,start,end),tones in expected.items():
-        bars = final.voice(voice_id).measures[start:end]
+    for (voice_id,first_measure,end),tones in expected.items():
+        bars = final.voice(voice_id).measures[first_measure:end]
         wanted = tuple((t.midi,t.onset+bars[0].onset,t.duration) for t in tones if t.midi is not None)
         if _sounding_signature(bars)!=wanted:
-            raise ValueError(f'Internal invariant failure: anchor melody changed in {voice_id} bars {start+1}-{end}')
+            raise ValueError(f'Internal invariant failure: anchor melody changed in {voice_id} bars {first_measure+1}-{end}')
     if warnings and strictness=='warnings_as_errors':
         raise ValueError('Composition warnings treated as errors:\n'+'\n'.join(warnings))
     report += [translate('compose.warnings', locale)]+ (warnings or [translate('compose.none', locale)])
-    return CompositionResult(result_text,'\n'.join(report),format_validation(validate_score(final,native=True), locale))
+    return CompositionResult(result_text,'\n'.join(report),format_validation(validate_score(final,native=native), locale))

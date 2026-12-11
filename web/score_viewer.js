@@ -1,9 +1,9 @@
 // Version local imports together so older immutable browser caches cannot retain Korean-only modules.
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { createScoreEditor } from "./score_editor.mjs?v=20261119-i18n2";
-import { getLocale, setLocale, onLocaleChange, t } from "./i18n.mjs?v=20261119-i18n2";
-import { localizeWorkflow } from "./workflow_i18n.mjs?v=20261119-i18n2";
+import { createScoreEditor } from "./score/editor.mjs?v=20261211-studio";
+import { getLocale, setLocale, onLocaleChange, t } from "./i18n.mjs?v=20261211-studio";
+import { localizeWorkflow } from "./workflow_i18n.mjs?v=20261211-studio";
 
 const views = new WeakMap();
 const retainedViews = new Map();

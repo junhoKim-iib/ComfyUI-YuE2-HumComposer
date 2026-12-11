@@ -157,6 +157,12 @@ class SectionVoiceRange:
     end_measure: int
 
 
+def normalize_section_name(value: str) -> str:
+    normalized = " ".join(value.strip().lower().replace("_", " ").split())
+    return {"pre chorus": "pre-chorus", "prechorus": "pre-chorus",
+            "post chorus": "post-chorus", "postchorus": "post-chorus"}.get(normalized, normalized)
+
+
 @dataclass(frozen=True)
 class Section:
     name: str
@@ -215,10 +221,7 @@ class Score:
         raise KeyError(f"Unknown voice {voice_id!r}")
 
     def section(self, name: str, occurrence: int = 1) -> Section:
-        # Normalization is intentionally shared with the parser, without an import cycle.
-        normalized = " ".join(name.strip().lower().replace("_", " ").split())
-        normalized = {"pre chorus": "pre-chorus", "prechorus": "pre-chorus",
-                      "post chorus": "post-chorus", "postchorus": "post-chorus"}.get(normalized, normalized)
+        normalized = normalize_section_name(name)
         for section in self.sections:
             if section.name == normalized and section.occurrence == occurrence:
                 return section

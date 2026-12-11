@@ -2,10 +2,10 @@
 from fractions import Fraction
 import re
 
-from ..humcomposer.abc.model import ChordSymbol, Note, NoteStack, Rest
-from ..humcomposer.abc.parser import parse_abc
-from ..humcomposer.abc.validation import validate_score
-from ..humcomposer.i18n import translate
+from .model import ChordSymbol, Note, NoteStack, Rest
+from .parser import parse_abc
+from .validation import validate_score
+from ..i18n import translate
 
 
 def _rhythm(duration: Fraction) -> list[tuple[Fraction, int, int]]:
@@ -28,8 +28,8 @@ def _ratio(value: Fraction) -> list[int]:
 
 
 def _roll_tones(bar) -> list[dict]:
-    tones = []
-    active = {}
+    tones: list[dict] = []
+    active: dict[int, int] = {}
     for event in bar.events:
         if isinstance(event, Rest):
             tones.append({'offset': _ratio(event.onset - bar.onset), 'duration': _ratio(event.duration),
@@ -70,14 +70,14 @@ def _voice_metadata(score, voice_id: str) -> tuple[str, str]:
     return name, clef
 
 
-def _preview(abc: str, locale: str = 'en', *, score=None, monophonic=False) -> dict:
+def preview_score(abc: str, locale: str = 'en', *, score=None, monophonic=False) -> dict:
     if score is None:
         score = parse_abc(abc, polyphonic=True)
     if not any(voice.measures for voice in score.voices):
         raise ValueError('No musical events found')
     messages = [f'{issue.severity.upper()} [{issue.code}] {issue.message}'
                 for issue in validate_score(score, monophonic=monophonic, locale=locale) if issue.code != 'missing_sections']
-    message_details = [None] * len(messages)
+    message_details: list[dict[str, str] | None] = [None] * len(messages)
     voices = []
     fractional_rhythm = False
     for voice in score.voices:
@@ -90,7 +90,7 @@ def _preview(abc: str, locale: str = 'en', *, score=None, monophonic=False) -> d
         for bar in voice.measures:
             events = []
             key = bar.key
-            accidentals = {}
+            accidentals: dict[int, int] = {}
             while change_index < len(changes) and changes[change_index].onset < bar.onset:
                 change_index += 1
             index = change_index
@@ -102,7 +102,7 @@ def _preview(abc: str, locale: str = 'en', *, score=None, monophonic=False) -> d
             change_index = index
             events.extend((item.onset, item.span.start, item) for event in bar.events
                           for item in (event.notes if isinstance(event, NoteStack) else (event,)))
-            display = []
+            display: list[dict] = []
             for onset, _, event in sorted(events, key=lambda item: item[:2]):
                 offset = onset - bar.onset
                 if isinstance(event, ChordSymbol):
@@ -122,6 +122,8 @@ def _preview(abc: str, locale: str = 'en', *, score=None, monophonic=False) -> d
                 if isinstance(event, Note):
                     # Written Cb and B# must keep their register even across MIDI octaves.
                     token = re.match(r'[\^_=]*([A-Ga-g])([,\x27]*)', event.span.text(abc))
+                    if token is None:
+                        raise ValueError('Invalid note spelling in score source')
                     letter = token[1].upper()
                     octave = (5 if token[1].islower() else 4) + token[2].count("'") - token[2].count(',')
                     step = (octave - 4) * 7 + 'CDEFGAB'.index(letter)
@@ -140,13 +142,13 @@ def _preview(abc: str, locale: str = 'en', *, score=None, monophonic=False) -> d
                                     'sourceDuration': _ratio(event.duration),
                                     'duration': _ratio(duration), 'denominator': denominator, 'dots': dots,
                                     'fullRest': full_rest,
-                                    'tieIn': bool(note) and (event.tie_from_previous or part_index > 0),
-                                    'tieOut': bool(note) and (event.tie_to_next or part_index < len(parts) - 1),
+                                    'tieIn': isinstance(event, Note) and (event.tie_from_previous or part_index > 0),
+                                    'tieOut': isinstance(event, Note) and (event.tie_to_next or part_index < len(parts) - 1),
                                     **(note if part_index == 0 else {**note, 'accidental': None})})
                     offset += duration
             measures.append({'index': bar.index, 'onset': _ratio(bar.onset), 'duration': _ratio(bar.duration),
                              'meter': [bar.meter.numerator, bar.meter.denominator], 'fifths': bar.key.fifths,
-                             'section': bar.section_id, 'events': display,
+                             'section': bar.section_id, 'key': bar.key.text, 'events': display,
                              'tones': _roll_tones(bar)})
         voices.append({'id': voice.id, 'name': name, 'clef': clef, 'measures': measures})
     grids = [[(bar.onset, bar.duration, bar.meter) for bar in voice.measures]
@@ -160,5 +162,9 @@ def _preview(abc: str, locale: str = 'en', *, score=None, monophonic=False) -> d
         message_details.append({'key': 'score.fractional'})
     tempo = next((f'{c.value.beat} = {c.value.bpm}' for c in reversed(score.changes)
                   if c.kind == 'Q' and c.voice_id is None), '')
+    native_issues = validate_score(score, native=True, locale=locale)
     return {'title': next((h.value for h in score.headers if h.field == 'T'), 'YuE2 Score'), 'tempo': tempo,
+            'validation': {'state': 'error' if any(issue.severity == 'error' for issue in native_issues)
+                           else 'warning' if native_issues else 'valid',
+                           'details': [f'{issue.severity.upper()} [{issue.code}] {issue.message}' for issue in native_issues]},
             'source': abc, 'voices': voices, 'aligned': aligned, 'messages': messages, 'messageDetails': message_details}

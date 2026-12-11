@@ -5,7 +5,11 @@ from ..i18n import translate
 from ..abc.parser import parse_abc
 from ..abc.validation import require_valid
 from .anchors import MelodyAnchor
-from .merge import _tones
+from .motif import matches_motif_window, measure_grid, melody_tones
+
+
+class NoThemeWindowError(ValueError):
+    """No complete motif fits in the available target measures."""
 
 
 @dataclass(frozen=True)
@@ -23,8 +27,8 @@ def plan_main_theme(base_abc: str, theme_abc: str, source_voice: str = 'auto',
     require_valid(base, native=True)
     source = parse_abc(theme_abc)
     require_valid(source)
-    _, motif = _tones(source, source_voice)
-    grid = tuple((bar.duration, bar.meter) for bar in motif)
+    _, motif = melody_tones(source, source_voice)
+    grid = measure_grid(motif)
     size = len(motif)
     voices = [voice for voice in base.voices if voice.id in ('Vocal', 'Ins') and voice.measures]
     if target_voice == 'auto':
@@ -35,7 +39,7 @@ def plan_main_theme(base_abc: str, theme_abc: str, source_voice: str = 'auto',
         target = base.voice(target_voice)
     else:
         raise ValueError('Main theme target_voice must be auto, Vocal, or Ins')
-    occupied = set()
+    occupied: set[int] = set()
     for anchor in reserved:
         if anchor.mode == 'AI' or anchor.target_voice != target.id:
             continue
@@ -48,7 +52,7 @@ def plan_main_theme(base_abc: str, theme_abc: str, source_voice: str = 'auto',
     sounding_sections = [section for section in base.sections
                          if any(bar.notes for bar in base.section_measures(section.name, section.occurrence, target.id))]
     sections = sounding_sections or list(base.sections)
-    placements = []
+    placements: list[MelodyAnchor] = []
     skipped = []
     has_melody = any(bar.notes for bar in target.measures)
     for section in sections:
@@ -61,14 +65,7 @@ def plan_main_theme(base_abc: str, theme_abc: str, source_voice: str = 'auto',
                 continue
             if any(index in occupied for index in range(start, end)):
                 continue
-            if tuple((bar.duration, bar.meter) for bar in bars) != grid:
-                continue
-            if (bars[0].notes and bars[0].notes[0].tie_from_previous
-                    or bars[-1].notes and bars[-1].notes[-1].tie_to_next):
-                continue
-            if any(change.voice_id == target.id and change.kind not in ('K', 'M')
-                   and any(bar.span.start <= change.span.start < bar.span.end for bar in bars)
-                   for change in base.changes):
+            if not matches_motif_window(base, target.id, bars, grid):
                 continue
             candidates.append((start, end))
         if not candidates:
@@ -94,14 +91,16 @@ def plan_main_theme(base_abc: str, theme_abc: str, source_voice: str = 'auto',
                 seed=seed + len(placements), start_measure=start, end_measure=end))
             occupied.update(range(start, end))
     if not placements:
-        raise ValueError(f'Main theme has {size} bars but no complete matching, untied window is available '
+        raise NoThemeWindowError(f'Main theme has {size} bars but no complete matching, untied window is available '
                          f'in {target.id}. Use a shorter theme, a longer compatible score, or adjust explicit anchors.')
     report = [translate('theme.heading', locale),
               translate('theme.motif', locale, size=size, voice=target.id),
               translate('theme.statements', locale), translate('theme.preserved', locale)]
-    report.extend(translate('theme.placement', locale, mode=anchor.mode, section=anchor.section,
-                           occurrence=anchor.occurrence, voice=anchor.target_voice,
-                           start=anchor.start_measure+1, end=anchor.end_measure) for anchor in placements)
+    for anchor in placements:
+        assert anchor.start_measure is not None
+        report.append(translate('theme.placement', locale, mode=anchor.mode, section=anchor.section,
+                                occurrence=anchor.occurrence, voice=anchor.target_voice,
+                                start=anchor.start_measure+1, end=anchor.end_measure))
     if skipped:
         report.append(translate('theme.skipped', locale, sections=', '.join(skipped)))
     return MainThemePlan(tuple(placements), '\n'.join(report))

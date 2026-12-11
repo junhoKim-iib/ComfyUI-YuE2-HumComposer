@@ -1,7 +1,7 @@
 from ..humcomposer.i18n import report_inputs, report_locale
 from ..humcomposer.abc.parser import parse_abc
 from ..humcomposer.abc.validation import require_cot_score, require_valid
-from .score import _preview
+from ..humcomposer.abc.preview import preview_score
 from .analyze import CATEGORY
 
 EMPTY_SCORE = 'X:1\nT:New melody\nM:4/4\nL:1/16\nQ:1/4=104\nV:Vocal clef=treble\nK:C\nZ4|\n'
@@ -32,6 +32,6 @@ class ABCScoreEditor:
         require_valid(score, monophonic=True, locale=locale)
         if cot is not None:
             require_cot_score(score, cot)
-        payload = _preview(output, locale, score=score)
+        payload = preview_score(output, locale, score=score)
         payload.update(inputSource=source_abc, followInput=follow_input)
         return {'ui': {'editor': [payload]}, 'result': (output,)}

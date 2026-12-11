@@ -23,6 +23,6 @@ class ABCValidate:
         except ABCParseError as error:
             report = translate('validation.failed', locale) + f'\nERROR [{error.code}] offset {error.offset}: {error}'
             return {'ui':{'text':[report]},'result':(False,report)}
-        issues = validate_score(score,native=native_song)
+        issues = validate_score(score, native=native_song, locale=locale)
         report = format_validation(issues, locale)
         return {'ui':{'text':[report]},'result':(not any(i.severity=='error' for i in issues),report)}

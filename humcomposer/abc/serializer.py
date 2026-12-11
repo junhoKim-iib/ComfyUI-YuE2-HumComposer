@@ -1,8 +1,28 @@
 """Source-preserving edits. Musical changes must use explicit, checked spans."""
+import re
 from dataclasses import dataclass
 from collections.abc import Mapping, Sequence
 
 from .model import Score, SourceSpan, score_fingerprint
+
+
+def with_song_title(abc: str, title: str) -> str:
+    """Set the primary tune title without reserializing the music."""
+    if not title or not abc.strip():
+        return abc
+    key = re.search(r'^K:', abc, re.M)
+    header = abc[:key.start()] if key else abc
+    current = re.search(r'^T:[^\r\n]*', header, re.M)
+    field = 'T:' + title
+    if current:
+        return abc[:current.start()] + field + abc[current.end():]
+    newline = '\r\n' if '\r\n' in abc else '\n'
+    index = re.search(r'^X:[^\r\n]*(?:\r?\n|$)', header, re.M)
+    preamble = re.match(r'\A\ufeff?(?:(?:%[^\r\n]*|[ \t]*)\r?\n)*', abc)
+    assert preamble is not None  # The optional preamble also matches an empty prefix.
+    at = index.end() if index else preamble.end()
+    separator = newline if index and not abc[:at].endswith('\n') else ''
+    return abc[:at] + separator + field + newline + abc[at:]
 
 
 @dataclass(frozen=True)
@@ -22,10 +42,13 @@ def serialize(score: Score, edits: Sequence[TextEdit] = ()) -> str:
         if edit.span.start < previous_end:
             raise ValueError("Overlapping edits are not allowed")
         previous_end = edit.span.end
-    text = score.source
-    for edit in reversed(ordered):
-        text = text[:edit.span.start] + edit.replacement + text[edit.span.end:]
-    return text
+    pieces: list[str] = []
+    cursor = 0
+    for edit in ordered:
+        pieces.extend((score.source[cursor:edit.span.start], edit.replacement))
+        cursor = edit.span.end
+    pieces.append(score.source[cursor:])
+    return ''.join(pieces)
 
 
 def rewrite_measures(score: Score, replacements: Mapping[tuple[str, int], str]) -> str:

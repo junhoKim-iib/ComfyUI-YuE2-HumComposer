@@ -50,8 +50,11 @@ def motif_similarity(before: tuple[Tone, ...], after: tuple[Tone, ...], *,
         raise ValueError('Motif comparison requires an equal number of sounding events')
     def sign(n: int) -> int:
         return (n>0)-(n<0)
-    contour = (sum(sign(y.midi-x.midi)==sign(v.midi-u.midi)
-                   for x,y,u,v in zip(a,a[1:],b,b[1:]))/(len(a)-1)) if len(a)>1 else 1.0
+    def contour_steps(tones: tuple[Tone, ...]) -> list[int]:
+        pitches = [tone.midi for tone in tones if tone.midi is not None]
+        return [sign(right-left) for left,right in zip(pitches,pitches[1:])]
+    contour = (sum(left == right for left,right in zip(contour_steps(before),contour_steps(after)))
+               / (len(a)-1)) if len(a)>1 else 1.0
     rhythm = sum((x.onset,x.duration)==(y.onset,y.duration) for x,y in zip(a,b))/len(a)
     protected_times = {before[i].onset for i in _protected(before,meter_grid)}
     important = [i for i,t in enumerate(a) if t.onset in protected_times]
@@ -75,7 +78,9 @@ def generate_variation(tones: tuple[Tone, ...], tonic: str, mode: str,
     result = list(tones)
     for i in eligible[:math.ceil(amount*len(eligible))]:
         n = tones[i]
-        choices = [n.midi+d for d in (-2,-1,1,2) if 0<=n.midi+d<=127 and (n.midi+d)%12 in pcs]
+        pitch = n.midi
+        assert pitch is not None
+        choices = [pitch+d for d in (-2,-1,1,2) if 0<=pitch+d<=127 and (pitch+d)%12 in pcs]
         rng.shuffle(choices)
         for midi in choices:
             proposal = result.copy()

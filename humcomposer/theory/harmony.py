@@ -13,6 +13,7 @@ QUALITIES = {'':(0,4,7), 'm':(0,3,7), 'dim':(0,3,6), 'aug':(0,4,8),
              'dim7':(0,3,6,9), 'm7b5':(0,3,6,10), 'sus4':(0,5,7),
              'sus2':(0,2,7), '6':(0,4,7,9), 'm6':(0,3,7,9),
              '7sus4':(0,5,7,10), 'm(maj7)':(0,3,7,11)}
+CHORD_SYMBOL = re.compile(r'([A-G](?:##|bb|#|b)?)([^/]*)(?:/([A-G](?:##|bb|#|b)?))?')
 ROMANS = ('I','II','III','IV','V','VI','VII')
 TEMPLATES = {
     'major': (('I','V','vi','IV'),('vi','IV','I','V'),('ii','V','I','I'),('I','IV','V','I'),('I','vi','ii','V')),
@@ -37,7 +38,7 @@ class Progression:
 
 
 def parse_chord(symbol: str) -> Chord:
-    match = re.fullmatch(r'([A-G](?:##|bb|#|b)?)([^/]*)(?:/([A-G](?:##|bb|#|b)?))?',symbol)
+    match = CHORD_SYMBOL.fullmatch(symbol)
     if not match or match[2] not in QUALITIES:
         raise ValueError(f'Unsupported native chord {symbol!r}')
     root = pitch_class(match[1])
@@ -45,6 +46,32 @@ def parse_chord(symbol: str) -> Chord:
     if match[3]:
         tones.add(pitch_class(match[3]))
     return Chord(symbol,root,frozenset(tones))
+
+
+def adapt_diatonic_chord(symbol, source_key, target_key):
+    """Map each chord tone by scale degree. Return None if a literal transposition is needed."""
+    match = CHORD_SYMBOL.fullmatch(symbol)
+    if not match or match[2] not in QUALITIES:
+        return None
+    source_scale = SCALES[source_key.mode]
+    target_scale = SCALES[target_key.mode]
+    root = (pitch_class(match[1]) - source_key.pitch_class) % 12
+    tones = [(root + interval) % 12 for interval in QUALITIES[match[2]]]
+    if any(tone not in source_scale for tone in tones):
+        return None
+    degrees = [source_scale.index(tone) for tone in tones]
+    target_root = target_scale[degrees[0]]
+    intervals = tuple((target_scale[degree] - target_root) % 12 for degree in degrees)
+    quality = next((name for name, pitches in QUALITIES.items() if pitches == intervals), None)
+    if quality is None:
+        return None
+    result = degree_name(target_key.tonic, target_key.mode, degrees[0]) + quality
+    if match[3]:
+        bass = (pitch_class(match[3]) - source_key.pitch_class) % 12
+        if bass not in source_scale:
+            return None
+        result += '/' + degree_name(target_key.tonic, target_key.mode, source_scale.index(bass))
+    return result
 
 
 def resolve_roman(roman: str, tonic: str, mode: str) -> Chord:
@@ -92,20 +119,20 @@ def build_progressions(analysis: MelodyAnalysis, tonic: str, mode: str = 'major'
     pitch_class(tonic)
     if not 1 <= bars <= 256 or not 1 <= count <= 20 or complexity not in ('triads','sevenths'):
         raise ValueError('Invalid bars, candidate_count, or complexity')
-    templates = TEMPLATES.get(mode,TEMPLATES['modal'])
+    templates: tuple[tuple[str, ...], ...] = TEMPLATES.get(mode,TEMPLATES['modal'])
     if mode not in ('major','minor'):
         scale = SCALES[mode]
         modal_templates = []
         for degrees in ((0,3,0,6),(0,6,3,0),(0,1,6,0),(0,1,4,0)):
-            template = []
+            degrees_as_roman = []
             for degree in degrees:
                 third = (scale[(degree+2)%7]-scale[degree])%12
                 fifth = (scale[(degree+4)%7]-scale[degree])%12
-                roman = ROMANS[degree] if third==4 else ROMANS[degree].lower()
+                symbol = ROMANS[degree] if third==4 else ROMANS[degree].lower()
                 if fifth==6:
-                    roman += 'ø' if complexity=='sevenths' else 'o'
-                template.append(roman)
-            modal_templates.append(tuple(template))
+                    symbol += 'ø' if complexity=='sevenths' else 'o'
+                degrees_as_roman.append(symbol)
+            modal_templates.append(tuple(degrees_as_roman))
         templates = tuple(modal_templates)
     measures = analysis.score.voice(analysis.voice_id).measures
     results = []

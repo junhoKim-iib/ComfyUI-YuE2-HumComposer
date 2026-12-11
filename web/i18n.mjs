@@ -1,5 +1,5 @@
-import en from './locales/en.mjs?v=20261119-i18n2';
-import ko from './locales/ko.mjs?v=20261119-i18n2';
+import en from './locales/en.mjs?v=20261211-studio';
+import ko from './locales/ko.mjs?v=20261211-studio';
 
 const catalogs = { en, ko };
 const listeners = new Set();
@@ -40,6 +40,61 @@ export function t(key, params = {}) {
 
 export const msg = (key, params = {}) => ({ key, params });
 
+// Keep the normal hover label current while a disabled reason takes its place.
+const normalHints = new WeakMap();
+
+export function setControlTitle(element, title) {
+    const hint = normalHints.get(element);
+    if (hint) hint.title = title;
+    else element.title = title;
+}
+
+export function setDisabledHint(element, reason) {
+    if (reason) {
+        const key = 'disabled.' + reason;
+        if (bindings.get(element)?.get('disabledHint')?.key === key) return;
+        if (!normalHints.has(element)) normalHints.set(element, {
+            title: element.getAttribute('title'), description: element.getAttribute('aria-description'),
+        });
+        bind(element, msg(key), 'disabledHint');
+    } else if (normalHints.has(element)) {
+        const { title, description } = normalHints.get(element);
+        normalHints.delete(element);
+        bindings.get(element).delete('disabledHint');
+        if (description === null) element.removeAttribute('aria-description');
+        else element.setAttribute('aria-description', description);
+        if (title === null) element.removeAttribute('title');
+        else element.title = title;
+    }
+}
+
+const ownDisabledReasons = new WeakMap();
+
+export function disabledHint(element) {
+    return bindings.get(element)?.get('disabledHint')?.key.slice('disabled.'.length);
+}
+
+function syncDisabledHint(control) {
+    let reason = ownDisabledReasons.get(control);
+    // The first legend is exempt from its fieldset's native disabled state.
+    for (let group = control.parentElement?.closest('fieldset[disabled]'); group;
+        group = group.parentElement?.closest('fieldset[disabled]')) {
+        if (!group.querySelector(':scope > legend')?.contains(control)) reason = ownDisabledReasons.get(group) || reason;
+    }
+    setDisabledHint(control, reason);
+    for (const label of control.labels ?? []) setDisabledHint(label, reason);
+}
+
+export function setDisabled(element, reason) {
+    if (element.disabled !== Boolean(reason)) element.disabled = Boolean(reason);
+    if (reason) ownDisabledReasons.set(element, reason);
+    else ownDisabledReasons.delete(element);
+    syncDisabledHint(element);
+    if (element.localName === 'fieldset') {
+        for (const control of element.elements) syncDisabledHint(control);
+    }
+}
+
 function bind(element, descriptor, attribute) {
     let entries = bindings.get(element);
     if (!entries) {
@@ -50,7 +105,11 @@ function bind(element, descriptor, attribute) {
     entries.set(attribute, descriptor);
     const translated = t(descriptor.key, descriptor.params);
     if (attribute === 'textContent') element.textContent = translated;
-    else element.setAttribute(attribute, translated);
+    else if (attribute === 'title') setControlTitle(element, translated);
+    else if (attribute === 'disabledHint') {
+        element.title = translated;
+        element.setAttribute('aria-description', translated);
+    } else element.setAttribute(attribute, translated);
 }
 
 export function setContent(element, content) {

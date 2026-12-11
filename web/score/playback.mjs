@@ -1,4 +1,4 @@
-import { t } from './i18n.mjs?v=20261119-i18n2';
+import { t } from '../i18n.mjs?v=20261211-studio';
 
 const value = ratio => ratio[0] / ratio[1];
 

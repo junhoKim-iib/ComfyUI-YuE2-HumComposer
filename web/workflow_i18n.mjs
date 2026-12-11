@@ -1,5 +1,5 @@
-import { matchesTranslation, t } from './i18n.mjs?v=20261119-i18n2';
-import { nodeTitles, groupTitles, previousWorkflowTitles } from './locales/workflow_titles.mjs?v=20261119-i18n2';
+import { matchesTranslation, t } from './i18n.mjs?v=20261211-studio';
+import { nodeTitles, groupTitles, previousWorkflowTitles } from './locales/workflow_titles.mjs?v=20261211-studio';
 
 function matchesWorkflowTitle(key, title) {
     return matchesTranslation(key, title) || previousWorkflowTitles[key]?.includes(title);

@@ -1,16 +1,16 @@
 """Reserve complete missing audio sections without relabeling generated music."""
 from fractions import Fraction
 
-from ..abc.parser import parse_abc
+from ..abc.parser import parse_abc, section_comment
 from ..abc.validation import require_valid
 from .anchors import MelodyAnchor
-from .merge import _tones, compose_song
-from .theme import plan_main_theme
+from .merge import compose_song
+from .motif import melody_tones
+from .theme import NoThemeWindowError, plan_main_theme
 
 
-def _insert_section(abc, name, bars):
-    score = parse_abc(abc)
-    require_valid(score, native=True)
+def _insert_section(score, name, bars):
+    abc = score.source
     if name == 'intro':
         existing = [s for s in score.sections if s.name == 'intro']
         offset = existing[-1].span.end if existing else score.sections[0].span.start
@@ -26,7 +26,7 @@ def _insert_section(abc, name, bars):
                              for previous in ([bar for bar in voice.measures if bar.span.end <= offset],))
     if protected_boundary:
         offset = len(abc)
-    block = [f'% {name}']
+    block = [section_comment(name)]
     restore = []
     for voice in score.voices:
         block += [f'V: {voice.id}', 'L:1/16']
@@ -46,12 +46,13 @@ def _insert_section(abc, name, bars):
     if restore and previous_voice:
         restore.append('V: ' + previous_voice[-1])
     result = abc[:offset].rstrip() + '\n' + '\n'.join(block + restore) + '\n' + abc[offset:]
-    require_valid(parse_abc(result), native=True)
+    updated = parse_abc(result)
+    require_valid(updated, native=True)
     following_section = next((s.id for s in score.sections if s.span.start == offset), None)
     placement = 'before ' + following_section if following_section else 'after the generated music'
     if protected_boundary:
         placement += ' (the preferred boundary has a crossing tie)'
-    return result, placement
+    return updated, placement
 
 
 def ensure_audio_sections(abc, anchors, main_theme=None):
@@ -67,30 +68,29 @@ def ensure_audio_sections(abc, anchors, main_theme=None):
             raise ValueError(f'Cannot reserve {anchor.section}: missing melody source {anchor.source!r}')
         source_score = parse_abc(source)
         require_valid(source_score)
-        _, bars = _tones(source_score, anchor.source_voice)
+        _, bars = melody_tones(source_score, anchor.source_voice)
         count = 1 if anchor.occurrence == 'all' else int(anchor.occurrence)
-        present = sum(section.name == anchor.section for section in parse_abc(abc).sections)
+        present = sum(section.name == anchor.section for section in score.sections)
         for occurrence in range(present + 1, count + 1):
-            abc, placement = _insert_section(abc, anchor.section, bars)
+            score, placement = _insert_section(score, anchor.section, bars)
             notes.append(f'Reserved missing {anchor.section}#{occurrence}: {len(bars)} complete bars; '
                          f'{placement}; the enabled audio fills its target voice during composition.')
-        for section in parse_abc(abc).sections:
+        for section in score.sections:
             if section.name == anchor.section and (anchor.occurrence == 'all' or section.occurrence == count):
                 sources[section.id] = source
+    abc = score.source
     if main_theme is not None:
         try:
             plan_main_theme(abc, main_theme.score.source, main_theme.voice_id, reserved=anchors)
-        except ValueError as error:
-            if not str(error).startswith('Main theme has '):
-                raise
-            _, bars = _tones(main_theme.score, main_theme.voice_id)
-            occurrence = 1 + sum(s.name == 'theme' for s in parse_abc(abc).sections)
-            abc, placement = _insert_section(abc, 'theme', bars * 2)
+        except NoThemeWindowError:
+            _, bars = melody_tones(main_theme.score, main_theme.voice_id)
+            occurrence = 1 + sum(s.name == 'theme' for s in score.sections)
+            score, placement = _insert_section(score, 'theme', bars * 2)
             # Give the new melodic space its actual theme, so the usual planner can
             # select it without replacing a generated instrumental passage.
             fill = MelodyAnchor('theme', str(occurrence), main_theme.score.source,
                 fit_policy='repeat', transpose_policy='none', harmony_policy='keep_base',
                 source_voice=main_theme.voice_id, target_voice='Vocal')
-            abc = compose_song(abc, (fill,), transpose_policy='none').abc
+            abc = compose_song(score.source, (fill,), transpose_policy='none').abc
             notes.append(f'Reserved theme#{occurrence}: {len(bars) * 2} bars for the complete main theme and a return; {placement}.')
     return abc, notes

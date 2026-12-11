@@ -1,6 +1,6 @@
 import { app } from '../../scripts/app.js';
 import { api } from '../../scripts/api.js';
-import { onLocaleChange, t } from './i18n.mjs?v=20261119-i18n2';
+import { onLocaleChange, t } from './i18n.mjs?v=20261211-studio';
 
 const NODE_NAME = 'YuE2HumAudioInput';
 const RECORDINGS = 'humcomposer-recordings';

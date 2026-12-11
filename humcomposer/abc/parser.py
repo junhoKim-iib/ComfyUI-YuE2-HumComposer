@@ -13,7 +13,7 @@ import re
 from .model import (
     ChordSymbol, ContextChange, Event, Header, KeySignature, Measure, Meter,
     Note, NoteStack, Rest, Score, Section, SectionVoiceRange, SourceSpan, Tempo, Voice,
-    score_fingerprint,
+    normalize_section_name, score_fingerprint,
 )
 
 
@@ -45,10 +45,8 @@ MAX_EVENTS = 100000
 MAX_SOURCE_CHARS = 2000000
 
 
-def normalize_section_name(value: str) -> str:
-    normalized = " ".join(value.strip().lower().replace("_", " ").split())
-    return {"pre chorus": "pre-chorus", "prechorus": "pre-chorus",
-            "post chorus": "post-chorus", "postchorus": "post-chorus"}.get(normalized, normalized)
+def section_comment(name: str) -> str:
+    return f'% {name}' if name in _SECTIONS else f'% section: {name}'
 
 
 def parse_key(value: str, offset: int = 0) -> KeySignature:
@@ -229,14 +227,17 @@ class _Parser:
             label = normalize_section_name(label[8:])
             if not label:
                 raise ABCParseError("invalid_section", "Explicit section label is empty", offset)
-        if label not in _SECTIONS and not explicit:
-            return
+        if not explicit and label not in _SECTIONS:
+            base, _, number = label.rpartition(" ")
+            if base not in _SECTIONS or not number.isdecimal():
+                return
         if any(voice.start is not None for voice in self.voices.values()):
             raise ABCParseError("section_inside_measure", "Section boundaries must be between complete bars", offset)
         occurrence = 1 + sum(section.name == label for section in self.sections)
         self.sections.append(_SectionState(label, occurrence, offset))
 
     def context(self, name: str, value: str, span: SourceSpan, inline: bool = False) -> None:
+        parsed: Meter | KeySignature | Fraction | Tempo
         if name == "M":
             parsed = parse_meter(value, span.start)
         elif name == "K":
@@ -256,11 +257,11 @@ class _Parser:
             raise ABCParseError("meter_inside_measure", "Meter changes must occur at bar boundaries", span.start)
         self.changes.append(ContextChange(state.id, name, parsed, state.onset + state.elapsed, span))
         setattr(state, {"M": "meter", "K": "key", "L": "unit", "Q": "tempo"}[name], parsed)
-        if name == "K":
+        if isinstance(parsed, KeySignature):
             state.accidentals = {}
             if not state.elapsed:
                 state.measure_key = parsed
-        if name == "M" and not state.elapsed:
+        if isinstance(parsed, Meter) and not state.elapsed:
             state.measure_meter = parsed
 
     def field_line(self, name: str, value: str, span: SourceSpan) -> None:
@@ -326,6 +327,7 @@ class _Parser:
             index += 1
         span = SourceSpan(offset + start, offset + index)
         onset = state.onset + state.elapsed
+        event: Event
         if pitches[0][0]['letter'] == 'z':
             match = pitches[0][0]
             if match['acc'] or match['oct'] or all_tied or state.pending_poly:
@@ -334,7 +336,7 @@ class _Parser:
         else:
             pending = dict(state.pending_poly)
             next_pending = {}
-            notes = []
+            notes: list[Note] = []
             for match, tied, pitch_span in pitches:
                 letter = match['letter'].upper()
                 octave = (5 if match['letter'].islower() else 4) + match['oct'].count("'") - match['oct'].count(',')
@@ -465,6 +467,7 @@ class _Parser:
                 end += 1
             span = SourceSpan(position, offset + end)
             onset = state.onset + state.elapsed
+            event: Note | Rest
             if match["letter"] == "z":
                 if match["acc"] or match["oct"] or tied or state.pending_tie:
                     raise ABCParseError("invalid_rest", "Rests cannot carry pitch modifiers or participate in ties", position)

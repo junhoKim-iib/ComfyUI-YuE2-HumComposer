@@ -195,7 +195,15 @@
             "main_theme": {
                 "name": "Main theme",
                 "tooltip": "Main melody of the song; does not require a chorus or any particular section name."
-            }
+            },
+            "manual_melody": { "name": "Melody for overlay" },
+            "manual_voice": { "name": "Overlay voice" },
+            "manual_start": { "name": "Legacy first bar" },
+            "manual_end": { "name": "Legacy last bar" },
+            "manual_cot": { "name": "Overlay generation mode" },
+            "automatic_overlay": { "name": "Find overlay range automatically" },
+            "manual_source_voice": { "name": "Overlay source voice" },
+            "existing_score_cot": { "name": "Existing score generation mode" }
         },
         "outputs": {
             "0": {
@@ -283,6 +291,7 @@
         "display_name": "YuE2 Hum Generate Required ABC",
         "description": "Generate ABC with the required enabled melody sections and validate placement.",
         "inputs": {
+            "continuation_abc": { "name": "Score to continue" },
             "clip": {
                 "name": "CLIP"
             },
@@ -325,7 +334,8 @@
             },
             "main_theme": {
                 "name": "Main theme"
-            }
+            },
+            "reference_abc": { "name": "Reference ABC" }
         },
         "outputs": {
             "0": {
