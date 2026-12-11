@@ -6,7 +6,11 @@
             "source": { "name": "입력 소스" },
             "audio": { "name": "오디오 파일" },
             "file_audio": { "name": "연결 오디오 (선택)" },
-            "enabled": { "name": "멜로디 사용" }
+            "enabled": { "name": "멜로디 사용" },
+            "recording": { "name": "마이크 녹음" }
+        },
+        "outputs": {
+            "0": { "name": "오디오" }
         }
     },
     "YuE2HumMelodyAnalyze": {
@@ -66,6 +70,7 @@
         "display_name": "YuE2 코드 진행 추천",
         "description": "멜로디와 선택한 조성을 바탕으로 코드 진행을 추천합니다.",
         "inputs": {
+            "preferred_progression": { "name": "선호 코드 진행" },
             "analysis": {
                 "name": "멜로디 분석"
             },
@@ -343,6 +348,63 @@
             },
             "1": {
                 "name": "생성 보고서"
+            }
+        }
+    },
+    "YuE2StudioControls": {
+        "display_name": "HumComposer 스튜디오",
+        "inputs": {
+            "compose_score": { "name": "악보 작곡 요청" },
+            "prompt_score_name": { "name": "악보 파일 이름" },
+            "transcribe_clip": { "name": "채보할 멜로디" },
+            "source": { "name": "최근 작곡 입력" },
+            "source_abc": { "name": "가져온 ABC 악보" },
+            "studio_request_id": { "name": "스튜디오 실행 ID" },
+            "cot": { "name": "생성 방식" },
+            "use_prompt": { "name": "곡 스타일과 가사 사용" },
+            "merge_clip": { "name": "적용할 허밍" },
+            "merge_voice": { "name": "적용할 성부" },
+            "merge_start": { "name": "시작 마디" },
+            "merge_end": { "name": "끝 마디" },
+            "prepare_base": { "name": "준비할 원본 악보" },
+            "prepare_mode": { "name": "악보 준비 방식" },
+            "prepared_abc": { "name": "준비된 ABC" },
+            "prepared_cot": { "name": "준비된 악보의 생성 방식" },
+            "prepared_report": { "name": "악보 준비 보고서" },
+            "section_mode": { "name": "구간 배정 원천" },
+            "section_plan": { "name": "스튜디오 구간 배정" },
+            "section_assets": { "name": "스튜디오 참고 파일" }
+        },
+        "outputs": {}
+    },
+    "YuE2StudioSaveSong": {
+        "display_name": "스튜디오 곡 저장",
+        "inputs": {
+            "audio": {
+                "name": "오디오"
+            },
+            "abc": {
+                "name": "ABC 악보"
+            },
+            "run_id": {
+                "name": "실행 ID"
+            }
+        },
+        "outputs": {}
+    },
+    "YuE2StudioTranscribeSong": {
+        "display_name": "스튜디오 곡 채보",
+        "inputs": {
+            "song_id": {
+                "name": "곡 ID"
+            },
+            "audio_encoder": {
+                "name": "오디오 인코더"
+            }
+        },
+        "outputs": {
+            "0": {
+                "name": "ABC"
             }
         }
     }

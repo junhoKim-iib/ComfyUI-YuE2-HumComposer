@@ -1,4 +1,6 @@
 """Delegate transcription to the loaded encoder, with one explicit padding retry."""
+import re
+
 from ..humcomposer.i18n import report_inputs, report_locale, translate
 from .analyze import CATEGORY
 
@@ -37,9 +39,13 @@ class HumTranscribe:
         try:
             scores = audio_encoder.generate_abc(waveform, rate, melody_only=mode == 'melody')
         except ValueError as error:
-            known_grid_error = (type(error).__name__ == 'MelodyVoiceError'
-                                and type(error).__module__ == 'comfy.audio_encoders.sheetsage2_abc'
-                                and 'cannot be represented on the decoded subbeat grid' in str(error))
+            native_export = type(error).__module__ == 'comfy.audio_encoders.sheetsage2_abc'
+            # Full-score export can quantize a short final chord to zero subbeats.
+            tail = re.fullmatch(r'Interval [\d.]+-([\d.]+) \(.+\) is shorter than the ABC subbeat grid', str(error))
+            final_interval = (mode == 'full' and type(error).__name__ == 'AbcRebuildError' and tail
+                              and abs(float(tail[1]) - waveform.shape[-1] / rate) <= .02)
+            known_grid_error = native_export and (final_interval or (type(error).__name__ == 'MelodyVoiceError'
+                                and 'cannot be represented on the decoded subbeat grid' in str(error)))
             if not retry_tail_padding or not known_grid_error:
                 raise
             extra = max(1, rate // 2)

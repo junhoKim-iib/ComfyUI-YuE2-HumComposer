@@ -8,6 +8,8 @@ from .nodes.editor import ABCScoreEditor
 from .nodes.transcribe import HumTranscribe
 from .nodes.audio_input import HumAudioInput
 from .nodes.generate import HumGenerateABC
+from .nodes.studio import StudioControls
+from .nodes.songs import SaveStudioSong, TranscribeStudioSong
 from .web_api import register_routes
 
 WEB_DIRECTORY = './web'
@@ -25,6 +27,9 @@ NODE_CLASS_MAPPINGS = {
     'YuE2HumTranscribe': HumTranscribe,
     'YuE2HumAudioInput': HumAudioInput,
     'YuE2HumGenerateABC': HumGenerateABC,
+    'YuE2StudioControls': StudioControls,
+    'YuE2StudioSaveSong': SaveStudioSong,
+    'YuE2StudioTranscribeSong': TranscribeStudioSong,
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
     'YuE2HumMelodyAnalyze': 'YuE2 Hum Melody Analyze',
@@ -38,4 +43,5 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     'YuE2HumTranscribe': 'YuE2 Hum Transcribe',
     'YuE2HumAudioInput': 'YuE2 Hum Audio Input',
     'YuE2HumGenerateABC': 'YuE2 Hum Generate Required ABC',
+    'YuE2StudioControls': 'HumComposer Studio',
 }

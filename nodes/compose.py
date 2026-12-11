@@ -1,3 +1,4 @@
+from ..humcomposer.score_archive import archive_score_location
 from ..humcomposer.abc.serializer import with_song_title
 from ..humcomposer.abc.editing import name_implicit_vocal
 from ..humcomposer.abc.parser import parse_abc
@@ -49,7 +50,7 @@ class HumSongComposer:
             'global_key': ('STRING',{'default':'','tooltip':'Empty uses each target local key; e.g. C or A minor. Does not rewrite base key.'}),
             'transpose_policy': (['suggest','none','automatic_nearest'],),
             'strictness': (['strict','warnings_as_errors'],),
-        },'hidden': {'song_title': ('STRING',)}, 'optional': {'anchors': ('YUE2_ANCHORS',),
+        },'hidden': {'archive_run': ('STRING',), 'song_title': ('STRING',), 'score_filename': ('STRING',)}, 'optional': {'anchors': ('YUE2_ANCHORS',),
                       'main_theme': ('YUE2_HUM_ANALYSIS', {'tooltip': 'Main melody of the song; does not require a chorus or any particular section name.'}),
                       'manual_melody': ('STRING', {'forceInput': True}),
                       'manual_voice': (['Vocal', 'Ins'], {'default': 'Vocal'}),
@@ -64,7 +65,7 @@ class HumSongComposer:
                 transpose_policy: str = 'suggest', strictness: str = 'strict', main_theme=None, extra_pnginfo=None,
                 unique_id=None, report_language=None, manual_melody=None, manual_voice='Vocal',
                 manual_start=1, manual_end=1, manual_cot='full', automatic_overlay=False,
-                existing_score_cot=None, manual_source_voice='auto', song_title=''):
+                existing_score_cot=None, manual_source_voice='auto', archive_run='', song_title='', score_filename=''):
         locale = report_locale(extra_pnginfo, unique_id, report_language)
         if manual_melody is not None:
             if not manual_melody.strip():
@@ -128,4 +129,9 @@ class HumSongComposer:
             require_cot_score(output, existing_score_cot)
         abc = with_song_title(result.abc, song_title)
         outputs = (abc, theme_report + result.composition_report, result.validation_report)
+        if archive_run:
+            location = archive_score_location(abc, 'scores', archive_run, filename=score_filename)
+            if score_filename:
+                return {'ui': {'saved_score_path': [location['path']],
+                               'saved_file_paths': [location['absolute_path']]}, 'result': outputs}
         return outputs

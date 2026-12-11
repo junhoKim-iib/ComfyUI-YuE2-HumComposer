@@ -7,6 +7,7 @@ from ..humcomposer.abc.editing import change_score_bpm
 from ..humcomposer.abc.sections import EMPTY_MARKER, edit_sections
 from ..humcomposer.abc.parser import parse_abc
 from ..humcomposer.abc.validation import YUE2_VOICES, contains_chords, require_valid
+from ..humcomposer.score_archive import archive_score_location
 from ..humcomposer.abc.preview import preview_score
 from ..humcomposer.i18n import normalize_locale, translate
 
@@ -25,6 +26,12 @@ def handle_score_request(data: dict) -> dict:
     abc = data['abc']
     action = data.get('action', 'preview')
     locale = normalize_locale(data.get('locale'))
+    if action == 'archive_score_draft':
+        # A draft can contain unfinished ABC. Save the exact editor text.
+        label = data.get('label', '')
+        if not isinstance(label, str):
+            raise ValueError('Expected a score name')
+        return archive_score_location(abc, 'scores', data.get('run_id'), label)
     if action == 'section_edit':
         abc = edit_sections(abc, data)
     score = parse_abc(abc, polyphonic=True)
@@ -38,6 +45,8 @@ def handle_score_request(data: dict) -> dict:
     if action == 'preview':
         return preview_score(abc, locale, score=score, monophonic=True)
     require_valid(score, monophonic=True, locale=locale)
+    if action == 'archive_confirmed_score':
+        return archive_score_location(abc, 'scores', data.get('run_id'))
     if action in ('check_score', 'check_melody_mode'):
         return {'hasChords': contains_chords(score)}
     added_voice = None

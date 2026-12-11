@@ -1,4 +1,4 @@
-// Capture mono PCM in blocks and leave the output silent.
+// Send interleaved PCM to the recorder and leave the monitor output silent.
 const BLOCK_BYTES = 8192;
 
 class HummingCaptureProcessor extends AudioWorkletProcessor {
@@ -6,8 +6,9 @@ class HummingCaptureProcessor extends AudioWorkletProcessor {
     offset = 0;
     finished = false;
 
-    constructor() {
+    constructor(options) {
         super();
+        this.floatPCM = options.processorOptions?.floatPCM === true;
         this.port.onmessage = () => {
             this.finished = true;
             if (this.offset) {
@@ -20,13 +21,19 @@ class HummingCaptureProcessor extends AudioWorkletProcessor {
 
     process(inputs) {
         if (this.finished) return false;
-        const samples = inputs[0]?.[0];
-        if (!samples) return true;
-
-        for (const sample of samples) {
-            const clamped = Math.max(-1, Math.min(1, sample));
-            this.buffer.setInt16(this.offset, clamped * (clamped < 0 ? 32768 : 32767), true);
-            this.offset += 2;
+        const channels = inputs[0];
+        if (!channels?.length) return true;
+        for (let frame = 0; frame < channels[0].length; frame++) {
+            for (const channel of channels) {
+                if (this.floatPCM) {
+                    this.buffer.setFloat32(this.offset, channel[frame], true);
+                    this.offset += 4;
+                } else {
+                    const sample = Math.max(-1, Math.min(1, channel[frame]));
+                    this.buffer.setInt16(this.offset, sample * (sample < 0 ? 32768 : 32767), true);
+                    this.offset += 2;
+                }
+            }
             if (this.offset === BLOCK_BYTES) {
                 const block = this.buffer.buffer;
                 this.port.postMessage(block, [block]);

@@ -5,7 +5,8 @@ from .analyze import CATEGORY
 
 
 _RECORDING = re.compile(
-    r'humcomposer-recordings/hum-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.wav \[temp\]'
+    r'humcomposer-recordings/(?:hum-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|'
+    r'Recording \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}\.\d{3}(?: \(\d+\))?)\.wav \[temp\]'
 )
 
 
@@ -13,6 +14,7 @@ class HumAudioInput:
     CATEGORY = CATEGORY
     FUNCTION = 'select_audio'
     RETURN_TYPES = ('AUDIO',)
+    RETURN_NAMES = ('AUDIO',)
 
     @classmethod
     def INPUT_TYPES(cls):

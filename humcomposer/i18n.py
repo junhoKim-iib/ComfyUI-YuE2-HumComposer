@@ -2,6 +2,7 @@
 from functools import lru_cache
 import json
 from pathlib import Path
+from .workflow import walk_workflow
 
 
 def normalize_locale(value) -> str:
@@ -30,11 +31,8 @@ def report_locale(extra_pnginfo=None, unique_id=None, report_language=None) -> s
         return normalize_locale(report_language)
     if not isinstance(extra_pnginfo, dict) or not isinstance(extra_pnginfo.get('workflow'), dict):
         return 'en'
-    nodes = extra_pnginfo['workflow'].get('nodes', [])
-    if not isinstance(nodes, list):
-        return 'en'
-    for node in nodes:
-        if not isinstance(node, dict) or str(node.get('id')) != str(unique_id):
+    for node_id, node in walk_workflow(extra_pnginfo['workflow']):
+        if node_id != str(unique_id):
             continue
         properties = node.get('properties', {})
         return normalize_locale(properties.get('humcomposer_locale')) if isinstance(properties, dict) else 'en'
@@ -56,12 +54,11 @@ def prepare_report_language(data: dict) -> dict:
     extra_data = data.get('extra_data', {})
     extra_pnginfo = extra_data.get('extra_pnginfo') if isinstance(extra_data, dict) else None
     workflow = extra_pnginfo.get('workflow') if isinstance(extra_pnginfo, dict) else None
-    nodes = workflow.get('nodes') if isinstance(workflow, dict) else None
     locales = {}
-    for node in nodes if isinstance(nodes, list) else []:
+    for node_id, node in walk_workflow(workflow) if isinstance(workflow, dict) else ():
         properties = node.get('properties') if isinstance(node, dict) else None
         if isinstance(properties, dict) and 'humcomposer_locale' in properties:
-            locales[str(node.get('id'))] = normalize_locale(properties['humcomposer_locale'])
+            locales[node_id] = normalize_locale(properties['humcomposer_locale'])
     languages = set(locales.values())
     # Native generators upgraded by the earlier handler have no custom locale property.
     fallback = next(iter(languages)) if len(languages) == 1 else 'en'

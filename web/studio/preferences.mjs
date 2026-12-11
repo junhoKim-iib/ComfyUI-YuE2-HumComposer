@@ -23,6 +23,15 @@ export function savePreferences(change, generation = rememberedGeneration) {
     rememberedGeneration = generation;
 }
 
+// Generate page values in the bundled Studio workflow.
+export const generationDefaults = {
+    'studio:cot': 'full', 'music-generation:max_duration': 180, 'music-generation:seed': 0,
+    'music-generation:control_after_generate': 'fixed', 'audio-latent:batch_size': 1, 'sampler:steps': 8,
+    'music-generation:temperature': 1, 'music-generation:top_p': .95, 'music-generation:top_k': 100,
+    'music-generation:repetition_penalty': 1.2, 'music-generation:cfg_scale': 1,
+    'sampler:seed': 0, 'sampler:sampler_name': 'euler', 'sampler:scheduler': 'simple', 'sampler:cfg': 1, 'sampler:denoise': 1,
+};
+
 export function validDirectory(value) {
     return typeof value === 'string' && value.length <= 220 && value.split('/').every(part =>
         part && !part.startsWith('.') && !/[. ]$|[<>:"\\\\|?*\u0000-\u001f]/u.test(part) &&
@@ -31,4 +40,13 @@ export function validDirectory(value) {
 
 export async function routeAudio(target, device = preferences.outputDevice) {
     if (typeof target?.setSinkId === 'function' && target.sinkId !== device) await target.setSinkId(device);
+}
+
+export function accentAppearance(color) {
+    const [r, g, b] = color.slice(1).match(/../g).map(hex => {
+        const channel = parseInt(hex, 16) / 255;
+        return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+    });
+    const luminance = .2126 * r + .7152 * g + .0722 * b;
+    return { ink: luminance > .179 ? '#111111' : '#ffffff', outline: luminance < .12 ? '#ccccd2' : color };
 }

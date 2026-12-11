@@ -6,7 +6,11 @@
             "source": { "name": "Input source" },
             "audio": { "name": "Audio file" },
             "file_audio": { "name": "Connected audio (optional)" },
-            "enabled": { "name": "Use melody" }
+            "enabled": { "name": "Use melody" },
+            "recording": { "name": "Microphone take" }
+        },
+        "outputs": {
+            "0": { "name": "Audio" }
         }
     },
     "YuE2HumMelodyAnalyze": {
@@ -66,6 +70,7 @@
         "display_name": "YuE2 Chord Progression Recommend",
         "description": "Recommend chord progressions using the melody and selected key.",
         "inputs": {
+            "preferred_progression": { "name": "Preferred progression" },
             "analysis": {
                 "name": "Melody analysis"
             },
@@ -343,6 +348,63 @@
             },
             "1": {
                 "name": "Generation report"
+            }
+        }
+    },
+    "YuE2StudioControls": {
+        "display_name": "HumComposer Studio",
+        "inputs": {
+            "compose_score": { "name": "Score composition request" },
+            "prompt_score_name": { "name": "Score filename" },
+            "transcribe_clip": { "name": "Melody to transcribe" },
+            "source": { "name": "Last composition source" },
+            "source_abc": { "name": "Imported ABC score" },
+            "studio_request_id": { "name": "Studio request ID" },
+            "cot": { "name": "Generation mode" },
+            "use_prompt": { "name": "Use style and lyrics" },
+            "merge_clip": { "name": "Humming clip" },
+            "merge_voice": { "name": "Target voice" },
+            "merge_start": { "name": "First bar" },
+            "merge_end": { "name": "Last bar" },
+            "prepare_base": { "name": "Source score for preparation" },
+            "prepare_mode": { "name": "Score preparation method" },
+            "prepared_abc": { "name": "Prepared ABC" },
+            "prepared_cot": { "name": "Prepared score mode" },
+            "prepared_report": { "name": "Score preparation report" },
+            "section_mode": { "name": "Section assignment source" },
+            "section_plan": { "name": "Studio section assignments" },
+            "section_assets": { "name": "Studio reference files" }
+        },
+        "outputs": {}
+    },
+    "YuE2StudioSaveSong": {
+        "display_name": "Save Studio song",
+        "inputs": {
+            "audio": {
+                "name": "Audio"
+            },
+            "abc": {
+                "name": "ABC score"
+            },
+            "run_id": {
+                "name": "Run ID"
+            }
+        },
+        "outputs": {}
+    },
+    "YuE2StudioTranscribeSong": {
+        "display_name": "Transcribe Studio song",
+        "inputs": {
+            "song_id": {
+                "name": "Song ID"
+            },
+            "audio_encoder": {
+                "name": "Audio encoder"
+            }
+        },
+        "outputs": {
+            "0": {
+                "name": "ABC"
             }
         }
     }
