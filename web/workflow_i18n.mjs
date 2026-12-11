@@ -8,6 +8,7 @@ function matchesWorkflowTitle(key, title) {
 export function localizeWorkflow(graph) {
     if (!graph) return;
     const nodes = graph.nodes ?? graph._nodes ?? [];
+    for (const node of nodes) if (node.subgraph) localizeWorkflow(node.subgraph);
     if (!nodes.some(node => node.type?.startsWith('YuE2') &&
         nodeTitles.some(item => item.type === node.type))) return;
     let changed = false;

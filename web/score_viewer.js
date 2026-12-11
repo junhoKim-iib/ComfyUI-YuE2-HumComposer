@@ -5,17 +5,69 @@ import { createScoreEditor } from "./score/editor.mjs?v=20261211-studio";
 import { getLocale, setLocale, onLocaleChange, t } from "./i18n.mjs?v=20261211-studio";
 import { localizeWorkflow } from "./workflow_i18n.mjs?v=20261211-studio";
 
+import { preferences } from './studio/preferences.mjs?v=20261211-studio';
+
 const views = new WeakMap();
+const viewHomes = new WeakMap();
 const retainedViews = new Map();
 const viewTokens = new WeakMap();
 let localeTransitionUntil = 0;
 
+export function mountStudioEditor(node, host, onPlaybackChange, melodyLibrary) {
+    const view = views.get(node);
+    const home = viewHomes.get(node);
+    if (!view || !home) return () => {};
+    const abc = node.widgets.find(widget => widget.name === 'abc');
+    if (view.getDraft() !== abc.value) view.loadDraft(abc.value);
+    view.setStudioHost(true, melodyLibrary);
+    view.attach(host);
+    view.resume();
+    const unsubscribePlayback = view.onPlaybackChange(onPlaybackChange);
+    return () => {
+        view.suspend();
+        unsubscribePlayback();
+        view.setStudioHost(false);
+        if (views.get(node) === view) view.attach(home);
+    };
+}
+
+export function useStudioDraft(node, abc) {
+    const follow = node.widgets.find(widget => widget.name === 'follow_input');
+    follow.value = false;
+    const view = views.get(node);
+    view?.loadDraft(abc, { opening: true });
+}
+
+export function toggleStudioDraftPlayback(node) {
+    views.get(node)?.togglePlayback();
+}
+
+export function studioScoreEditor(node) {
+    return views.get(node);
+}
+
+let previews = new Map();
+export function clearScorePreviewCache() { previews = new Map(); }
+
 export async function requestScore(data, signal) {
+    const cache = previews;
+    const key = data.action === 'preview' && data.abc?.length < 20000 ? JSON.stringify([getLocale(), data]) : '';
+    if (key && cache.has(key)) {
+        signal?.throwIfAborted();
+        return JSON.parse(cache.get(key));
+    }
     const response = await api.fetchApi('/humcomposer/score', { method: 'POST', signal,
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...data, locale: getLocale() }) });
     if (response.status === 404) throw new Error(t('editor.apiMissing'));
     const payload = await response.json();
     if (!response.ok || payload.error) throw new Error(payload.error ?? `HTTP ${response.status}`);
+    if (key) {
+        const serialized = JSON.stringify(payload);
+        if (serialized.length <= 256000) {
+            if (cache.size >= 12) cache.delete(cache.keys().next().value);
+            cache.set(key, serialized);
+        }
+    }
     return payload;
 }
 
@@ -39,12 +91,13 @@ function releaseRetainedView(token) {
 app.registerExtension({
     name: "YuE2.HumComposer.ScoreViewer",
     init() {
-        setLocale(app.ui.settings.getSettingValue('Comfy.Locale'));
+        const locale = () => preferences.language === 'auto' ? app.ui.settings.getSettingValue('Comfy.Locale') : preferences.language;
+        setLocale(locale());
         onLocaleChange(() => localizeWorkflow(app.rootGraph ?? app.graph));
         app.ui.settings.addEventListener('Comfy.Locale.change', (event) => {
             // ComfyUI refreshes node definitions and reloads the graph after this event.
             localeTransitionUntil = Date.now() + 30_000;
-            setLocale(event.detail.value);
+            setLocale(preferences.language === 'auto' ? event.detail.value : preferences.language);
         });
     },
     afterConfigureGraph() {
@@ -103,6 +156,7 @@ app.registerExtension({
             views.set(this, view);
             const host = document.createElement('div');
             host.style.cssText = 'width:100%;height:100%';
+            viewHomes.set(this, host);
             view.attach(host);
             this.addDOMWidget("score", "score", host, {
                 serialize: false,
@@ -152,6 +206,7 @@ app.registerExtension({
                     entry.timer = setTimeout(() => releaseRetainedView(token), 5_000);
                 } else view.destroy();
                 views.delete(this);
+                viewHomes.delete(this);
                 return onRemoved?.apply(this, arguments);
             };
             return result;
