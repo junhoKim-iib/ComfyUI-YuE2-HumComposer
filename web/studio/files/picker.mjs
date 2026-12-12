@@ -1,5 +1,5 @@
-import { setDisabled } from '../i18n.mjs?v=20261211-studio';
-import { api } from '../../../scripts/api.js';
+import { setDisabled } from '../../i18n.mjs?v=20261211-studio';
+import { api } from '../../../../scripts/api.js';
 
 export function pickStudioFile(parent, initial, melodies, tr, signal, fileMenu) {
     if (signal.aborted || parent.querySelector('.studio-file-picker[open]')) return Promise.resolve(null);

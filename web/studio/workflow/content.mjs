@@ -1,3 +1,5 @@
+export const studioRole = node => node?.properties?.humcomposer_studio_role;
+
 export function followedScoreSource(source, followInput) {
     return followInput !== false && source?.trim() ? source : '';
 }

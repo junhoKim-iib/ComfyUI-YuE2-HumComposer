@@ -1,5 +1,5 @@
 import { mountSectionCanvas } from './section_canvas.mjs?v=transcript-framing';
-import { sectionLabel } from '../score/renderer.mjs?v=20261211-studio';
+import { sectionLabel } from '../../score/renderer.mjs?v=20261211-studio';
 
 // Section commands address occurrences by position in the displayed ABC draft.
 const sectionDrag = 'application/x-yue2-section';

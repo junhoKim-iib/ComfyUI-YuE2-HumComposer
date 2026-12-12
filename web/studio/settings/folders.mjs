@@ -1,6 +1,6 @@
-import { api } from '../../../scripts/api.js';
-import { getLocale, setDisabled } from '../i18n.mjs?v=20261211-studio';
-import { preferences, savePreferences, validDirectory } from './preferences.mjs?v=20261211-studio';
+import { api } from '../../../../scripts/api.js';
+import { getLocale, setDisabled } from '../../i18n.mjs?v=20261211-studio';
+import { preferences, savePreferences, validDirectory } from '../preferences.mjs?v=20261211-studio';
 
 export function mountFolderSettings(folderForm, { tr, message, getSignal, isJobActive }) {
     let loadedFolders, folderReadReason = 'loadingFolders', folderReadVersion = 0;

@@ -1,4 +1,5 @@
-import { setDisabled, setControlTitle } from '../i18n.mjs?v=20261211-studio';
+import { appendActionMenu, setActionIcon } from '../files/menu.mjs';
+import { setDisabled, setControlTitle } from '../../i18n.mjs?v=20261211-studio';
 
 const commands = [
     ['score', 'abc', '채보 악보 열기', 'Open transcribed score'],
@@ -10,18 +11,18 @@ const commands = [
     ['project', 'projects', '프로젝트 열기', 'Open project'],
 ];
 
-export function createMelodyMenu(row, { tr, appendMenu, actionButton, hasScore, run, busy, humming, owner }) {
+export function createMelodyMenu(row, { tr, hasScore, run, busy, humming, owner }) {
     let entry;
     const items = [];
     for (const [name, icon, ko, en] of commands) {
         if (name === 'project' && !owner) continue;
-        const button = actionButton(document.createElement('button'), icon, tr(ko, en));
+        const button = setActionIcon(document.createElement('button'), icon, tr(ko, en));
         button.type = 'button';
         button.dataset.melodyAction = name;
         button.onclick = () => { if (!button.disabled && !busy()) void run(name, entry, owner); };
         items.push({ name, button, ko, en });
     }
-    const more = appendMenu(row, tr('멜로디 옵션','Melody options'), items.map(item => item.button));
+    const more = appendActionMenu(row, tr('멜로디 옵션','Melody options'), items.map(item => item.button));
     if (humming) {
         more.dataset.humMore = '';
         more.classList.add('project-more');

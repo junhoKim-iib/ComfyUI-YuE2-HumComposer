@@ -1,6 +1,3 @@
-import { api } from '../../../scripts/api.js';
-import { requestScore } from '../score_viewer.js';
-
 export const scoreReports = ['generated-score', 'generation-report', 'composition-report', 'key-report', 'harmony-report',
     'theme-report', 'intro-report', 'bridge-report'];
 export const diagnostics = [...scoreReports, 'base-abc', 'draft-report', 'editor', 'validate', 'audio'];
@@ -19,7 +16,7 @@ export function planStudioRun(action, selectedScoreKey) {
         roles: action === 'diagnostics' ? diagnostics : ['audio'] };
 }
 
-export function createRunInputPreparer({ tabs, tr, sourceAbcWidget, getDurationLimit, ensureSongOrigin }) {
+export function createRunInputPreparer({ api, requestScore, tabs, tr, sourceAbcWidget, getDurationLimit, ensureSongOrigin }) {
     async function readAudioScore(action, scoreKey, melodyOnly, signal) {
         let abc;
         if (scoreKey) {

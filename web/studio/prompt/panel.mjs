@@ -1,5 +1,5 @@
-import { setDisabled } from '../i18n.mjs?v=20261211-studio';
-import { expandEditorButton } from './text_editor.mjs';
+import { setDisabled } from '../../i18n.mjs?v=20261211-studio';
+import { expandEditorButton } from './expanded_editor.mjs';
 
 const categories = [
     ['Genre', '장르', ['pop', 'rock', 'jazz', 'folk', 'electronic', 'hip-hop']],

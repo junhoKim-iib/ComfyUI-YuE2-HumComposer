@@ -1,11 +1,11 @@
-import { followedScoreSource } from './workflow_content.mjs';
-import { nextTabIndex } from './tab_navigation.mjs';
-import { setDisabled } from '../i18n.mjs?v=20261211-studio';
-import { createScoreEditor, scoreTitle } from '../score/editor.mjs?v=20261211-studio';
-import { studioScoreEditor, mountStudioEditor, requestScore, useStudioDraft } from '../score_viewer.js';
+import { followedScoreSource } from '../workflow/content.mjs';
+import { nextTabIndex } from '../tab_navigation.mjs';
+import { setDisabled } from '../../i18n.mjs?v=20261211-studio';
+import { createScoreEditor, scoreTitle } from '../../score/editor.mjs?v=20261211-studio';
+import { studioScoreEditor, mountStudioEditor, requestScore, useStudioDraft } from '../../score_viewer.js';
 
 export function mountScoreTabs(shadow, node, {
-    tr, finalScore, sessionSignal, isScorePage, isInserting, isPlaying, onDraftPlaybackChange,
+    tr, finalScore, sessionSignal, isScorePage, isInserting, pauseSong,
     onEditorSelected, onSelectionChange, onRemove, onTabsChanged, editScoreName, addFileMenu,
     restoreMelody, onArchived, onError,
 }) {
@@ -16,6 +16,7 @@ export function mountScoreTabs(shadow, node, {
     const emptyActions = shadow.querySelector('[data-empty-score-actions]');
     const documentTabs = new Map();
     let activeTab = 'final';
+    let auditionPlaying = false;
     let unmountFinal;
     let finalIdentity = {};
 
@@ -50,9 +51,19 @@ export function mountScoreTabs(shadow, node, {
         return node.properties.humcomposer_final_filename || scoreTitle(tabAbc(key)) ||
             tr('최종 악보', 'Final score');
     }
+
+    function onDraftPlaybackChange(playing) {
+        auditionPlaying = playing;
+        if (playing) pauseSong();
+    }
+
+    function pauseAudition() {
+        if (auditionPlaying) currentEditor()?.togglePlayback();
+    }
+
     function selectTab(key, rebuildTabs = true) {
         if (isInserting() || (key === 'final' ? node.properties.humcomposer_final_tab_closed : !documentTabs.has(key))) return;
-        if (key !== activeTab && isPlaying()) currentEditor()?.togglePlayback();
+        if (key !== activeTab) pauseAudition();
         activeTab = key;
         const file = node.properties.humcomposer_open_scores?.[key];
         const tab = documentTabs.get(key);
@@ -79,6 +90,7 @@ export function mountScoreTabs(shadow, node, {
             button.tabIndex = selected ? 0 : -1;
         }
         onSelectionChange();
+        return true;
     }
 
     function renderScoreTabs() {
@@ -333,6 +345,7 @@ export function mountScoreTabs(shadow, node, {
         documentTabs.get(activeTab)?.view?.suspend();
         unmountFinal?.();
         unmountFinal = undefined;
+        auditionPlaying = false;
     }
 
     function dispose() {
@@ -382,6 +395,6 @@ export function mountScoreTabs(shadow, node, {
         get activeHost() { return activeTab === 'final' ? finalHost : documentTabs.get(activeTab)?.host; },
         getTab: key => documentTabs.get(key), editorFor, currentEditor, openTabKeys, tabName, tabAbc,
         makeTab, removeTab, selectTab, loadFileTab, attachTabEditor, openSourceScore,
-        focusSelected, refreshLabels, refreshControls, restore, suspend, dispose, captureDestination, applyComposition,
+        focusSelected, refreshLabels, refreshControls, restore, pauseAudition, suspend, dispose, captureDestination, applyComposition,
     };
 }

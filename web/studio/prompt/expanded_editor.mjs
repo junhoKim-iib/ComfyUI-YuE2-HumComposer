@@ -1,4 +1,4 @@
-import { disabledHint, setDisabledHint } from '../i18n.mjs?v=20261211-studio';
+import { disabledHint, setDisabledHint } from '../../i18n.mjs?v=20261211-studio';
 
 export function expandEditorButton(tr, icon, field, title) {
     const label = tr(title + ' 편집기 확장', 'Expand ' + title.toLowerCase() + ' editor');
