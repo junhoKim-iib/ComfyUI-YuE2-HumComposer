@@ -1,4 +1,5 @@
 export const nodeTitles = [
+    { type: 'PrimitiveStringMultiline', key: 'workflow.node.songLyrics' },
     { type: 'YuE2HumAudioInput', key: 'workflow.node.mainAudioInput' },
     { type: 'YuE2HumAudioInput', key: 'workflow.node.introAudioInput' },
     { type: 'YuE2HumAudioInput', key: 'workflow.node.bridgeAudioInput' },
@@ -174,6 +175,16 @@ export const nodeTitles = [
 
 export const groupTitles = [
     "workflow.group.models",
+    "workflow.group.prompt",
+    "workflow.group.humming",
+    "workflow.group.score",
+    "workflow.group.preview",
+    "workflow.group.sectionAudio",
+    "workflow.group.themeHarmony",
+    "workflow.group.sectionMelodies",
+    "workflow.group.scoreGeneration",
+    "workflow.group.scoreCheck",
+    "workflow.group.render",
     "workflow.group.audio",
     "workflow.group.harmony",
     "workflow.group.generate",

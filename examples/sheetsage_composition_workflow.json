@@ -6,12 +6,12 @@
       "id": 45,
       "type": "PrimitiveBoolean",
       "pos": [
-        1100,
-        120
+        18,
+        640
       ],
       "size": [
-        460,
-        100
+        354,
+        66
       ],
       "flags": {},
       "order": 0,
@@ -39,12 +39,12 @@
       "id": 49,
       "type": "YuE2HumAudioInput",
       "pos": [
-        1100,
-        290
+        18,
+        770
       ],
       "size": [
-        460,
-        210
+        354,
+        204
       ],
       "flags": {},
       "order": 1,
@@ -83,12 +83,12 @@
       "id": 2,
       "type": "AudioEncoderLoader",
       "pos": [
-        60,
-        320
+        1658,
+        242
       ],
       "size": [
-        460,
-        130
+        320,
+        78
       ],
       "flags": {},
       "order": 2,
@@ -117,11 +117,11 @@
       "id": 3,
       "type": "YuE2HumTranscribe",
       "pos": [
-        1100,
-        560
+        1098,
+        1472
       ],
       "size": [
-        460,
+        424,
         210
       ],
       "flags": {},
@@ -168,12 +168,12 @@
       "id": 4,
       "type": "YuE2HumMelodyAnalyze",
       "pos": [
-        1100,
-        840
+        1098,
+        1746
       ],
       "size": [
-        460,
-        170
+        424,
+        178
       ],
       "flags": {},
       "order": 4,
@@ -239,12 +239,12 @@
       "id": 46,
       "type": "PrimitiveBoolean",
       "pos": [
-        580,
-        120
+        18,
+        1472
       ],
       "size": [
-        460,
-        100
+        424,
+        88
       ],
       "flags": {},
       "order": 5,
@@ -273,12 +273,12 @@
       "id": 50,
       "type": "YuE2HumAudioInput",
       "pos": [
-        580,
-        290
+        18,
+        1624
       ],
       "size": [
-        460,
-        210
+        424,
+        222
       ],
       "flags": {},
       "order": 6,
@@ -317,11 +317,11 @@
       "id": 28,
       "type": "YuE2HumTranscribe",
       "pos": [
-        580,
-        560
+        18,
+        1910
       ],
       "size": [
-        460,
+        424,
         210
       ],
       "flags": {},
@@ -368,12 +368,12 @@
       "id": 29,
       "type": "YuE2HumMelodyAnalyze",
       "pos": [
-        580,
-        840
+        18,
+        2184
       ],
       "size": [
-        460,
-        170
+        424,
+        178
       ],
       "flags": {},
       "order": 8,
@@ -436,12 +436,12 @@
       "id": 47,
       "type": "PrimitiveBoolean",
       "pos": [
-        1620,
-        120
+        558,
+        1472
       ],
       "size": [
-        460,
-        100
+        424,
+        88
       ],
       "flags": {},
       "order": 9,
@@ -470,12 +470,12 @@
       "id": 51,
       "type": "YuE2HumAudioInput",
       "pos": [
-        1620,
-        290
+        558,
+        1624
       ],
       "size": [
-        460,
-        210
+        424,
+        222
       ],
       "flags": {},
       "order": 10,
@@ -514,11 +514,11 @@
       "id": 33,
       "type": "YuE2HumTranscribe",
       "pos": [
-        1620,
-        560
+        558,
+        1910
       ],
       "size": [
-        460,
+        424,
         210
       ],
       "flags": {},
@@ -565,12 +565,12 @@
       "id": 34,
       "type": "YuE2HumMelodyAnalyze",
       "pos": [
-        1620,
-        840
+        558,
+        2184
       ],
       "size": [
-        460,
-        170
+        424,
+        178
       ],
       "flags": {},
       "order": 12,
@@ -633,11 +633,11 @@
       "id": 22,
       "type": "YuE2KeyModeCandidates",
       "pos": [
-        580,
-        1560
+        1638,
+        1472
       ],
       "size": [
-        460,
+        424,
         180
       ],
       "flags": {},
@@ -679,11 +679,11 @@
       "id": 23,
       "type": "YuE2ChordProgressionRecommend",
       "pos": [
-        580,
-        1810
+        1638,
+        1716
       ],
       "size": [
-        460,
+        424,
         320
       ],
       "flags": {},
@@ -733,12 +733,12 @@
       "id": 24,
       "type": "PreviewAny",
       "pos": [
-        1100,
-        1560
+        1638,
+        2100
       ],
       "size": [
-        460,
-        220
+        424,
+        212
       ],
       "flags": {},
       "order": 15,
@@ -767,12 +767,12 @@
       "id": 25,
       "type": "PreviewAny",
       "pos": [
-        1100,
-        1850
+        1638,
+        2376
       ],
       "size": [
-        460,
-        220
+        424,
+        212
       ],
       "flags": {},
       "order": 16,
@@ -801,11 +801,11 @@
       "id": 30,
       "type": "YuE2MelodyAnchor",
       "pos": [
-        2180,
-        120
+        2178,
+        1472
       ],
       "size": [
-        460,
+        424,
         750
       ],
       "flags": {},
@@ -863,12 +863,12 @@
       "id": 31,
       "type": "YuE2AppendMelodyAnchor",
       "pos": [
-        2180,
-        940
+        2178,
+        2286
       ],
       "size": [
-        460,
-        130
+        424,
+        135
       ],
       "flags": {},
       "order": 18,
@@ -904,11 +904,11 @@
       "id": 35,
       "type": "YuE2MelodyAnchor",
       "pos": [
-        2700,
-        120
+        2718,
+        1472
       ],
       "size": [
-        460,
+        424,
         750
       ],
       "flags": {},
@@ -966,12 +966,12 @@
       "id": 36,
       "type": "YuE2AppendMelodyAnchor",
       "pos": [
-        2700,
-        940
+        2718,
+        2286
       ],
       "size": [
-        460,
-        130
+        424,
+        135
       ],
       "flags": {},
       "order": 20,
@@ -1007,11 +1007,11 @@
       "id": 39,
       "type": "YuE2MelodyAnchor",
       "pos": [
-        3220,
-        120
+        3258,
+        1472
       ],
       "size": [
-        460,
+        424,
         750
       ],
       "flags": {},
@@ -1052,12 +1052,12 @@
       "id": 40,
       "type": "YuE2AppendMelodyAnchor",
       "pos": [
-        3220,
-        940
+        3258,
+        2286
       ],
       "size": [
-        460,
-        130
+        424,
+        135
       ],
       "flags": {},
       "order": 22,
@@ -1094,12 +1094,12 @@
       "id": 7,
       "type": "CheckpointLoaderSimple",
       "pos": [
-        60,
-        120
+        1658,
+        72
       ],
       "size": [
-        460,
-        130
+        320,
+        106
       ],
       "flags": {},
       "order": 23,
@@ -1140,12 +1140,12 @@
       "id": 20,
       "type": "PrimitiveStringMultiline",
       "pos": [
-        2180,
-        1560
+        18,
+        72
       ],
       "size": [
-        460,
-        300
+        354,
+        166
       ],
       "flags": {},
       "order": 24,
@@ -1172,12 +1172,12 @@
       "id": 21,
       "type": "PrimitiveStringMultiline",
       "pos": [
-        2180,
-        1930
+        18,
+        302
       ],
       "size": [
-        460,
-        300
+        354,
+        212
       ],
       "flags": {},
       "order": 25,
@@ -1199,17 +1199,17 @@
       "widgets_values": [
         ""
       ],
-      "title": "전체 가사 (Chorus 2회)"
+      "title": "곡 가사"
     },
     {
       "id": 26,
       "type": "StringConcatenate",
       "pos": [
-        2700,
-        1560
+        18,
+        2932
       ],
       "size": [
-        460,
+        424,
         230
       ],
       "flags": {},
@@ -1257,11 +1257,11 @@
       "id": 8,
       "type": "YuE2HumGenerateABC",
       "pos": [
-        2700,
-        1860
+        18,
+        3226
       ],
       "size": [
-        460,
+        424,
         610
       ],
       "flags": {},
@@ -1340,12 +1340,12 @@
       "id": 9,
       "type": "YuE2HumSongComposer",
       "pos": [
-        3340,
-        1560
+        558,
+        2932
       ],
       "size": [
-        460,
-        250
+        424,
+        275
       ],
       "flags": {},
       "order": 28,
@@ -1406,11 +1406,11 @@
       "id": 10,
       "type": "YuE2ABCValidate",
       "pos": [
-        3340,
-        1880
+        1098,
+        2932
       ],
       "size": [
-        460,
+        424,
         180
       ],
       "flags": {},
@@ -1451,11 +1451,11 @@
       "id": 11,
       "type": "YuE2GenerateMusic",
       "pos": [
-        4460,
-        1560
+        1638,
+        2932
       ],
       "size": [
-        460,
+        424,
         540
       ],
       "flags": {},
@@ -1532,11 +1532,11 @@
       "id": 12,
       "type": "EmptyYuE2LatentAudio",
       "pos": [
-        4980,
-        1560
+        2178,
+        2932
       ],
       "size": [
-        460,
+        424,
         150
       ],
       "flags": {},
@@ -1574,11 +1574,11 @@
       "id": 13,
       "type": "ConditioningZeroOut",
       "pos": [
-        4980,
-        1780
+        2178,
+        3146
       ],
       "size": [
-        460,
+        424,
         110
       ],
       "flags": {},
@@ -1609,11 +1609,11 @@
       "id": 14,
       "type": "KSampler",
       "pos": [
-        5500,
-        1560
+        2718,
+        2932
       ],
       "size": [
-        460,
+        424,
         370
       ],
       "flags": {},
@@ -1667,11 +1667,11 @@
       "id": 15,
       "type": "VAEDecodeAudio",
       "pos": [
-        5500,
-        2000
+        2718,
+        3366
       ],
       "size": [
-        460,
+        424,
         130
       ],
       "flags": {},
@@ -1707,12 +1707,12 @@
       "id": 16,
       "type": "PreviewAudio",
       "pos": [
-        5500,
-        2200
+        1658,
+        438
       ],
       "size": [
-        460,
-        220
+        320,
+        128
       ],
       "flags": {},
       "order": 35,
@@ -1741,11 +1741,11 @@
       "id": 17,
       "type": "PreviewAny",
       "pos": [
-        2700,
-        2540
+        18,
+        3900
       ],
       "size": [
-        460,
+        424,
         220
       ],
       "flags": {},
@@ -1775,12 +1775,12 @@
       "id": 48,
       "type": "PreviewAny",
       "pos": [
-        2700,
-        2830
+        558,
+        3570
       ],
       "size": [
-        460,
-        220
+        424,
+        245
       ],
       "flags": {},
       "order": 37,
@@ -1809,12 +1809,12 @@
       "id": 18,
       "type": "PreviewAny",
       "pos": [
-        3860,
-        1560
+        558,
+        3271
       ],
       "size": [
-        460,
-        220
+        424,
+        235
       ],
       "flags": {},
       "order": 38,
@@ -1843,12 +1843,12 @@
       "id": 19,
       "type": "PreviewAny",
       "pos": [
-        3860,
-        1850
+        1098,
+        3176
       ],
       "size": [
-        460,
-        220
+        424,
+        505
       ],
       "flags": {},
       "order": 39,
@@ -1877,12 +1877,12 @@
       "id": 41,
       "type": "PreviewAny",
       "pos": [
-        1100,
-        1080
+        1098,
+        1988
       ],
       "size": [
-        460,
-        220
+        424,
+        262
       ],
       "flags": {},
       "order": 40,
@@ -1911,12 +1911,12 @@
       "id": 42,
       "type": "PreviewAny",
       "pos": [
-        580,
-        1080
+        18,
+        2426
       ],
       "size": [
-        460,
-        220
+        424,
+        208
       ],
       "flags": {},
       "order": 41,
@@ -1945,12 +1945,12 @@
       "id": 43,
       "type": "PreviewAny",
       "pos": [
-        1620,
-        1080
+        558,
+        2426
       ],
       "size": [
-        460,
-        220
+        424,
+        208
       ],
       "flags": {},
       "order": 42,
@@ -1979,12 +1979,12 @@
       "id": 44,
       "type": "YuE2ABCScoreEditor",
       "pos": [
-        3340,
-        2560
+        488,
+        72
       ],
       "size": [
-        1000,
-        980
+        1044,
+        902
       ],
       "flags": {},
       "order": 43,
@@ -2535,96 +2535,132 @@
     {
       "title": "01 모델",
       "bounding": [
-        40,
-        60,
-        520,
-        460
+        1640,
+        0,
+        356,
+        340
       ],
-      "color": "#3f6377",
+      "color": "#78adc1",
       "font_size": 24,
       "flags": {}
     },
     {
-      "title": "02 오디오 선택사항 · BOOL false = AI 원본 유지",
+      "title": "02 프롬프트",
       "bounding": [
-        560,
-        60,
-        1560,
-        1310
+        0,
+        0,
+        390,
+        534
       ],
-      "color": "#3f6377",
+      "color": "#bd8de3",
       "font_size": 24,
       "flags": {}
     },
     {
-      "title": "03 메인 주제의 조·모드 후보와 코드 진행 선택",
+      "title": "허밍 · 선택 사항",
       "bounding": [
-        560,
-        1500,
-        1040,
-        700
+        0,
+        568,
+        390,
+        426
       ],
-      "color": "#79623c",
+      "color": "#61bfac",
       "font_size": 24,
       "flags": {}
     },
     {
-      "title": "04 선택 구간을 포함한 전체 곡 ABC 생성·검사",
+      "title": "03 악보",
+      "bounding": [
+        470,
+        0,
+        1080,
+        994
+      ],
+      "color": "#819de1",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "title": "04 완성곡",
+      "bounding": [
+        1640,
+        366,
+        356,
+        220
+      ],
+      "color": "#df859a",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "title": "구간별 오디오 · 선택 사항",
+      "bounding": [
+        0,
+        1400,
+        1000,
+        1254
+      ],
+      "color": "#61bfac",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "title": "메인 주제 분석과 코드 추천",
+      "bounding": [
+        1080,
+        1400,
+        1000,
+        1208
+      ],
+      "color": "#78adc1",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "title": "구간별 멜로디 배치",
       "bounding": [
         2160,
-        1500,
-        1040,
-        1620
+        1400,
+        1540,
+        1041
       ],
-      "color": "#79623c",
+      "color": "#bd8de3",
       "font_size": 24,
       "flags": {}
     },
     {
-      "title": "05 구간별 멜로디 · Intro / Bridge",
+      "title": "악보 생성과 멜로디 병합",
       "bounding": [
-        2160,
-        60,
-        1560,
-        1080
+        0,
+        2860,
+        1000,
+        1280
       ],
-      "color": "#634879",
+      "color": "#819de1",
       "font_size": 24,
       "flags": {}
     },
     {
-      "title": "06 메인 주제 전개·선택 구간 병합·검증",
+      "title": "악보 검증",
       "bounding": [
-        3320,
-        1500,
-        1040,
-        640
+        1080,
+        2860,
+        460,
+        841
       ],
-      "color": "#3c7152",
+      "color": "#61bfac",
       "font_size": 24,
       "flags": {}
     },
     {
-      "title": "07 최종 ABC → YuE2 생성 → 샘플링 → 오디오",
+      "title": "음원 생성과 샘플링",
       "bounding": [
-        4440,
-        1500,
-        1560,
-        990
+        1620,
+        2860,
+        1540,
+        656
       ],
-      "color": "#754c4c",
-      "font_size": 24,
-      "flags": {}
-    },
-    {
-      "title": "08 실시간 악보 편집 · 피아노",
-      "bounding": [
-        3320,
-        2500,
-        1040,
-        1110
-      ],
-      "color": "#3c7152",
+      "color": "#df859a",
       "font_size": 24,
       "flags": {}
     }
@@ -2632,11 +2668,125 @@
   "config": {},
   "extra": {
     "ds": {
-      "scale": 0.3,
+      "scale": 0.58,
       "offset": [
-        20,
-        20
+        139,
+        165
       ]
+    },
+    "linkPresentation": {
+      "1": {
+        "hidden": true,
+        "label": "SS2"
+      },
+      "4": {
+        "hidden": true,
+        "label": "Main"
+      },
+      "6": {
+        "hidden": true,
+        "label": "SS2"
+      },
+      "11": {
+        "hidden": true,
+        "label": "SS2"
+      },
+      "21": {
+        "hidden": true,
+        "label": "Intro"
+      },
+      "22": {
+        "hidden": true,
+        "label": "Intro"
+      },
+      "24": {
+        "hidden": true,
+        "label": "Bridge"
+      },
+      "25": {
+        "hidden": true,
+        "label": "Bridge"
+      },
+      "30": {
+        "hidden": true,
+        "label": "Style"
+      },
+      "31": {
+        "hidden": true,
+        "label": "Chords"
+      },
+      "32": {
+        "hidden": true,
+        "label": "CLIP"
+      },
+      "34": {
+        "hidden": true,
+        "label": "Lyrics"
+      },
+      "35": {
+        "hidden": true,
+        "label": "Parts"
+      },
+      "36": {
+        "hidden": true,
+        "label": "Theme"
+      },
+      "38": {
+        "hidden": true,
+        "label": "Parts"
+      },
+      "39": {
+        "hidden": true,
+        "label": "Theme"
+      },
+      "40": {
+        "hidden": true,
+        "label": "Score"
+      },
+      "41": {
+        "hidden": true,
+        "label": "CLIP"
+      },
+      "42": {
+        "hidden": true,
+        "label": "Style+"
+      },
+      "43": {
+        "hidden": true,
+        "label": "Lyrics"
+      },
+      "44": {
+        "hidden": true,
+        "label": "Score"
+      },
+      "47": {
+        "hidden": true,
+        "label": "MODEL"
+      },
+      "52": {
+        "hidden": true,
+        "label": "VAE"
+      },
+      "53": {
+        "hidden": true,
+        "label": "Audio"
+      },
+      "57": {
+        "hidden": true,
+        "label": "Score"
+      },
+      "61": {
+        "hidden": true,
+        "label": "ABC"
+      },
+      "62": {
+        "hidden": true,
+        "label": "Main"
+      },
+      "63": {
+        "hidden": true,
+        "label": "Hum"
+      }
     }
   },
   "version": 0.4

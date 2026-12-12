@@ -31,36 +31,15 @@ audio > YuE2 > Hum Composer
 
 ## Quick start
 
-### A. Generate your first track with the example
+### Node graph
 
-1. Load the [example workflow](examples/sheetsage_composition_workflow.json) in ComfyUI.
-2. Select your installed YuE2 checkpoint in **Load Checkpoint**. Leave all three audio switches off for the first run.
-3. Enter your style in **Song style and structure** and your lyrics in **Complete lyrics (two choruses)**.
-4. Run the workflow and listen in **Preview completed audio** (`Preview Audio`).
+Drag [`sheetsage_composition_workflow.json`](examples/sheetsage_composition_workflow.json) onto the ComfyUI canvas.
 
-### B. Add humming or an audio file to the example
+1. Select your YuE2 checkpoint in **01 Models** and enter your style and lyrics in **02 Prompt**.
+2. To use humming, select SheetSage2 in **01 Models**. In **Humming** at the bottom left, turn on **Use main-theme audio** and select `file` or `microphone` to import or record a take.
+3. Click **Run**. Review the generated score in **03 Score** and listen to the track in **04 Preview**.
 
-1. Find **Official SheetSage2 model loader** in the **01 Models** group on the left. Select `sheetsage2_bf16.safetensors` and turn on **Use main-theme audio · BOOL**.
-2. In **Main-theme audio input**, choose `file` to select an audio file or `microphone` to record a take.
-3. Run the workflow again. Check the main-theme analysis and final score, then listen in **Preview completed audio**.
-
-Start with a single short recording for the main theme. To apply melodies to individual sections, turn on **Override Intro · BOOL** or **Override Bridge · BOOL** and select the corresponding audio input.
-
-### C. Build a workflow by hand
-
-1. Load the SheetSage2 audio encoder. Add **Load Audio Encoder** from the node search and select `sheetsage2_bf16.safetensors`.
-2. Select a file or record a take in **YuE2 Hum Audio Input**. Connect the encoder's `AUDIO_ENCODER` output and the input node's `AUDIO` output to **YuE2 Hum Transcribe**. Choose `melody` for melody only or `full` for melody and chords.
-3. Connect the transcriber's `abc` output to **YuE2 Hum Melody Analyze**. To read the analysis, connect `summary` to the `source` input on **Preview as Text**.
-4. To use the melody as the main theme, connect `analysis` to `main_theme` on **YuE2 Hum Song Composer**. To apply a melody to a section, set the ABC and target section in **YuE2 Set Section Melody**. Connect that node to **YuE2 Collect Section Melodies** and send the collected list to `anchors` on the Composer.
-5. Connect the `abc` output from **YuE2 Generate ABC** or **YuE2 Hum Generate Required ABC** to `base_abc` on the Composer. If you use **YuE2 Hum Generate Required ABC**, also connect the `main_theme` and `anchors` you want to apply so the generator can check their requirements.
-6. Connect the Composer's `final_abc` to `source_abc` on **YuE2 ABC Score Editor**. For audio generation, reuse the example's model, style, and lyrics connections and the **07 Final ABC → YuE2 generation → sampling → audio** group. Connect the Editor's `edited_abc` to `abc` on **YuE2 Generate Music**, run the workflow again, and listen in **Preview Audio**.
-
-### D. Start from an existing ABC score
-
-- **Analyze a melody** — Paste the ABC into **YuE2 Hum Melody Analyze** and connect `summary` to the text preview as shown above.
-- **Place a melody in a section** — Enter the melody ABC and target section in **YuE2 Set Section Melody**. Build a list with **YuE2 Collect Section Melodies** and connect it to `anchors` on the Composer. Connect the song's base score to `base_abc`.
-- **Edit a score** — Open **Edit ABC directly** in **YuE2 ABC Score Editor** and paste the ABC.
-- **Generate audio** — Use an ABC score for the entire song. Reuse the example's model, style, lyrics, and audio generation connections. Enter the score directly into `abc` on **YuE2 Generate Music** or connect the Editor's `edited_abc`. Listen in **Preview Audio**. The native song check in **YuE2 ABC Validate** checks compatibility, including the `Vocal` and `Ins` voices and bar lengths.
+Edit notes in **03 Score** or paste a score into the **ABC** tab. Run again to use your edits. Section audio inputs and sampling settings are further down the canvas.
 
 ## Features
 
@@ -89,6 +68,33 @@ KSampler → VAE Decode Audio → Preview Audio
 ```
 
 Sampling uses the `CONDITIONING` output from `YuE2 Generate Music`. The `seconds` output goes to **Empty YuE2 Latent Audio** to set the duration for sampling.
+
+<details>
+<summary>Node graph details · section audio, manual wiring, and existing ABC scores</summary>
+
+If ComfyUI hides a long connection, look for matching labels on the two ports.
+
+Editing the score switches **03 Score** to **Use draft**. Switch back to **Use input ABC** to use the automatically generated score again.
+
+In **Section audio · Optional**, turn on **Override Intro · BOOL** or **Override Bridge · BOOL** and select the audio for that section.
+
+#### Build a workflow by hand
+
+1. Load the SheetSage2 audio encoder. Add **Load Audio Encoder** from the node search and select `sheetsage2_bf16.safetensors`.
+2. Select a file or record a take in **YuE2 Hum Audio Input**. Connect the encoder's `AUDIO_ENCODER` output and the input node's `AUDIO` output to **YuE2 Hum Transcribe**. Choose `melody` for melody only or `full` for melody and chords.
+3. Connect the transcriber's `abc` output to **YuE2 Hum Melody Analyze**. To read the analysis, connect `summary` to the `source` input on **Preview as Text**.
+4. To use the melody as the main theme, connect `analysis` to `main_theme` on **YuE2 Hum Song Composer**. To apply a melody to a section, set the ABC and target section in **YuE2 Set Section Melody**. Connect that node to **YuE2 Collect Section Melodies** and send the collected list to `anchors` on the Composer.
+5. Connect the `abc` output from **YuE2 Generate ABC** or **YuE2 Hum Generate Required ABC** to `base_abc` on the Composer. If you use **YuE2 Hum Generate Required ABC**, also connect the `main_theme` and `anchors` you want to apply so the generator can check their requirements.
+6. Connect the Composer's `final_abc` to `source_abc` on **YuE2 ABC Score Editor**. For audio generation, reuse the model, style, and lyrics connections and the **Audio generation and sampling** group from the example workflow. Connect the Editor's `edited_abc` to `abc` on **YuE2 Generate Music**, run the workflow again, and listen in **Preview Audio**.
+
+#### Start from an existing ABC score
+
+- **Analyze a melody** — Paste the ABC into **YuE2 Hum Melody Analyze** and connect `summary` to the text preview as shown above.
+- **Place a melody in a section** — Enter the melody ABC and target section in **YuE2 Set Section Melody**. Build a list with **YuE2 Collect Section Melodies** and connect it to `anchors` on the Composer. Connect the song's base score to `base_abc`.
+- **Edit a score** — Paste the score into the **ABC** tab in **YuE2 ABC Score Editor**. In the viewer and editor, Pause keeps the playback position and Stop returns to the beginning of the score.
+- **Generate audio** — Use an ABC score for the entire song. Reuse the model, style, lyrics, and audio generation connections from the example workflow. Enter the score directly into `abc` on **YuE2 Generate Music** or connect the Editor's `edited_abc`. Listen in **Preview Audio**. The native song check in **YuE2 ABC Validate** checks compatibility, including the `Vocal` and `Ins` voices and bar lengths.
+
+</details>
 
 ## Section melody modes
 
