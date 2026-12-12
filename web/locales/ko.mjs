@@ -45,6 +45,7 @@ export default {
     "disabled.systemOutput": "이 브라우저는 시스템 기본 출력 장치만 지원합니다.",
     "disabled.emptyPalette": "팔레트에 삭제할 색상이 없습니다.",
     "disabled.currentProject": "이미 열려 있는 프로젝트입니다.",
+    "disabled.noJob": "취소할 작업이 없습니다.",
     "disabled.cancelling": "작업 취소를 기다리는 중입니다.",
     "disabled.noAudio": "먼저 재생할 오디오를 선택하거나 생성하세요.",
     "disabled.audioError": "오디오를 불러오지 못했습니다.",

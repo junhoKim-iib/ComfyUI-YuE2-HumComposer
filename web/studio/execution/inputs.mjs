@@ -21,6 +21,7 @@ export function createRunInputPreparer({ api, requestScore, tabs, tr, sourceAbcW
         let abc;
         if (scoreKey) {
             await tabs.editorFor(scoreKey)?.whenEditsSettled();
+            signal.throwIfAborted();
             abc = tabs.tabAbc(scoreKey);
             if (!abc.trim() || !sourceAbcWidget) {
                 throw Error(tr('선택한 악보를 불러올 수 없습니다.', 'Could not load the selected score.'));
@@ -43,7 +44,8 @@ export function createRunInputPreparer({ api, requestScore, tabs, tr, sourceAbcW
     }
 
     return async function prepareRunInputs(active, scoreKey, melodyOnly, composition, canSubmit) {
-        const { action, stage, source, id, signal } = active;
+        const { action, stage, source, id } = active;
+        const signal = AbortSignal.any([active.signal, active.preparation.signal]);
         const inputs = { source, id };
         if (stage === 'audio') inputs.abc = await readAudioScore(action, scoreKey, melodyOnly, signal);
         if (!canSubmit(true)) return;

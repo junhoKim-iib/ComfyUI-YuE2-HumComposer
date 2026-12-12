@@ -45,6 +45,7 @@ export default {
     "disabled.systemOutput": "This browser supports only the system default output.",
     "disabled.emptyPalette": "There are no colors left in the palette to delete.",
     "disabled.currentProject": "This project is already open.",
+    "disabled.noJob": "There is no task to cancel.",
     "disabled.cancelling": "Cancellation is already in progress.",
     "disabled.noAudio": "Select or generate audio to play first.",
     "disabled.audioError": "The audio could not be loaded.",

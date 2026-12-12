@@ -15,7 +15,7 @@ export function createProjectOperations({
         if (!Array.isArray(graph?.nodes) || !projectStudio(graph)) throw Error(tr('HumComposer 프로젝트 파일을 선택하세요.','Choose a HumComposer project file.'));
         return graph;
     }
-    const read = async path => validate(await check(await api.getUserData(path, { cache:'no-store' })).json());
+    const read = async (path, signal) => validate(await check(await api.getUserData(path, { signal, cache:'no-store' })).json());
     async function write(path, graph, overwrite = false) {
         check(await api.storeUserData(path, graph, { stringify:true, overwrite, throwOnError:false }));
     }
@@ -118,7 +118,7 @@ export function createProjectOperations({
         const graph = serialize();
         const props = projectStudio(graph).properties;
         if (active.path) {
-            props.humcomposer_project_id ||= projectKey(await read(active.path), active.path);
+            props.humcomposer_project_id ||= projectKey(await read(active.path, signal), active.path);
             signal.throwIfAborted();
             bind(active.path, active.revision, undefined, props.humcomposer_project_id);
             return;

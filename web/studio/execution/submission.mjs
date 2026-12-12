@@ -26,7 +26,7 @@ export function createRunSubmission({
             return;
         }
         const id = crypto.randomUUID();
-        const active = { id, action, stage, source, clip, cancelRequested: false, signal };
+        const active = { id, action, stage, source, clip, cancelRequested: false, signal, preparation: new AbortController() };
         if (action === 'text-score' || action === 'compose-score') active.scoreName = composition?.scoreName;
         if (action === 'compose-score') {
             active.destination = tabs.captureDestination();
@@ -34,6 +34,8 @@ export function createRunSubmission({
         await jobs.submit(active, async canSubmit => {
             const inputs = await prepareRunInputs(active, scoreKey, melodyOnly, composition, canSubmit);
             if (!inputs || !canSubmit()) return;
+            // Once queuePrompt starts, cancellation must wait for the server to accept this ID.
+            active.preparation = null;
             message(tr('실행을 대기 중입니다.','Waiting in queue.'));
             const accepted = await queueInputs.withSubmission(inputs,
                 () => app.queuePrompt(0, 1, { queueNodeIds }));

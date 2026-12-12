@@ -38,15 +38,16 @@ export function createStudioUpdates(shadow, {
         refreshRunControls();
     }
 
-    function cancelling(busy) {
-        setDisabled(cancel, busy && 'cancelling');
+    function cancelling(requested) {
+        const idle = !jobs.current;
+        cancel.hidden = idle;
+        setDisabled(cancel, idle ? 'noJob' : requested && 'cancelling');
     }
 
     function jobChanged() {
         projectTaskChanged();
         const active = jobs.current;
         setDisabled(reset, active && 'job');
-        cancel.hidden = !active;
         cancelling(active?.cancelRequested);
         for (const button of shadow.querySelectorAll('[data-song-score-action]')) {
             setDisabled(button, (active && 'job') || button.dataset.songScoreReason);

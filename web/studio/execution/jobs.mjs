@@ -60,9 +60,6 @@ export function createStudioJobs({ api, tr, message, isOpen, audioNodeId, missin
     }
 
     async function cancelSubmitted(active) {
-        // A preflight cancellation never enters the queue. A pending submission must settle first.
-        await active.submission;
-        if (job !== active) return true;
         const controller = new AbortController();
         active.confirmation = controller;
         const signal = AbortSignal.any([active.signal, controller.signal]);
@@ -73,6 +70,9 @@ export function createStudioJobs({ api, tr, message, isOpen, audioNodeId, missin
                 signal.throwIfAborted();
                 signal.addEventListener('abort', () => reject(signal.reason), { once: true });
             });
+            await Promise.race([active.submission, stopped]);
+            if (job !== active) return true;
+            signal.throwIfAborted();
             await Promise.race([confirmCancellation(active, signal), stopped]);
             if (job === active) {
                 message(tr('실행을 취소했습니다.', 'Run cancelled.'));
@@ -98,6 +98,12 @@ export function createStudioJobs({ api, tr, message, isOpen, audioNodeId, missin
         if (active.cancellation) return active.cancellation;
         active.cancelRequested = true;
         handlers.onCancelling(true);
+        if (active.preparation) {
+            active.preparation.abort();
+            message(tr('실행을 취소했습니다.', 'Run cancelled.'));
+            finish(active);
+            return Promise.resolve(true);
+        }
         message(tr('작업 취소 중…', 'Cancelling task…'));
         active.cancellation = cancelSubmitted(active);
         return active.cancellation;
@@ -173,6 +179,7 @@ export function createStudioJobs({ api, tr, message, isOpen, audioNodeId, missin
             listeners.abort();
             const active = job;
             job = null;
+            active?.preparation?.abort();
             active?.confirmation?.abort();
         },
     };
