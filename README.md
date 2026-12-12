@@ -34,8 +34,9 @@ audio > YuE2 > Hum Composer
 ### A. Generate your first track with the example
 
 1. Load the [example workflow](examples/sheetsage_composition_workflow.json) in ComfyUI.
-2. Select your installed YuE2 checkpoint in **Load Checkpoint**. For the first run, use the default style and lyrics and leave all three audio switches off.
-3. Run the workflow and listen in **Preview completed audio** (`Preview Audio`). You can change the style and lyrics in the **Song style and structure** and **Complete lyrics (two choruses)** nodes.
+2. Select your installed YuE2 checkpoint in **Load Checkpoint**. Leave all three audio switches off for the first run.
+3. Enter your style in **Song style and structure** and your lyrics in **Complete lyrics (two choruses)**.
+4. Run the workflow and listen in **Preview completed audio** (`Preview Audio`).
 
 ### B. Add humming or an audio file to the example
 
@@ -59,7 +60,7 @@ Start with a single short recording for the main theme. To apply melodies to ind
 - **Analyze a melody** — Paste the ABC into **YuE2 Hum Melody Analyze** and connect `summary` to the text preview as shown above.
 - **Place a melody in a section** — Enter the melody ABC and target section in **YuE2 Set Section Melody**. Build a list with **YuE2 Collect Section Melodies** and connect it to `anchors` on the Composer. Connect the song's base score to `base_abc`.
 - **Edit a score** — Open **Edit ABC directly** in **YuE2 ABC Score Editor** and paste the ABC.
-- **Generate audio** — Use a score for the entire song, such as this [full-song ABC example for YuE2](examples/yue2_song.abc). Reuse the example's model, style, lyrics, and audio generation connections. Enter the score directly into `abc` on **YuE2 Generate Music** or connect the Editor's `edited_abc`. Listen in **Preview Audio**. The native song check in **YuE2 ABC Validate** checks compatibility, including the `Vocal` and `Ins` voices and bar lengths.
+- **Generate audio** — Use an ABC score for the entire song. Reuse the example's model, style, lyrics, and audio generation connections. Enter the score directly into `abc` on **YuE2 Generate Music** or connect the Editor's `edited_abc`. Listen in **Preview Audio**. The native song check in **YuE2 ABC Validate** checks compatibility, including the `Vocal` and `Ins` voices and bar lengths.
 
 ## Features
 

@@ -35,10 +35,10 @@
         "humcomposer_studio_role": "style"
       },
       "widgets_values": [
-        "Gentle piano pop in 4/4. If key/chord guidance is supplied below, use its selected key and prefer its first progression. Generate a complete ABC song plan with vocal and instrumental melodies. Section names are not constrained; the supplied main theme is developed separately in the composition stage."
+        ""
       ],
       "widgets_values_named": {
-        "value": "Gentle piano pop in 4/4. If key/chord guidance is supplied below, use its selected key and prefer its first progression. Generate a complete ABC song plan with vocal and instrumental melodies. Section names are not constrained; the supplied main theme is developed separately in the composition stage."
+        "value": ""
       }
     },
     {
@@ -73,10 +73,10 @@
         "humcomposer_studio_role": "lyrics"
       },
       "widgets_values": [
-        "[intro]\n[verse]\nA quiet step along the way\nWe bring the melody to stay\n[chorus]\nA little tune begins today\nWe let its gentle colors play\n[verse]\nAnother light across the floor\nThe melody returns once more\n[chorus]\nA little tune begins today\nWe let its gentle colors play\n[bridge]\nA different path beneath the sky\nThe softer notes can rise and fly\n[outro]\nWe keep a little tune nearby"
+        ""
       ],
       "widgets_values_named": {
-        "value": "[intro]\n[verse]\nA quiet step along the way\nWe bring the melody to stay\n[chorus]\nA little tune begins today\nWe let its gentle colors play\n[verse]\nAnother light across the floor\nThe melody returns once more\n[chorus]\nA little tune begins today\nWe let its gentle colors play\n[bridge]\nA different path beneath the sky\nThe softer notes can rise and fly\n[outro]\nWe keep a little tune nearby"
+        "value": ""
       }
     },
     {
@@ -3767,12 +3767,12 @@
               "humcomposer_locale": "ko"
             },
             "widgets_values": [
-              "X:1\nT:New melody\nM:4/4\nL:1/16\nQ:1/4=104\nV:Vocal clef=treble\nK:C\nZ4|\n",
+              "",
               true,
               ""
             ],
             "widgets_values_named": {
-              "abc": "X:1\nT:New melody\nM:4/4\nL:1/16\nQ:1/4=104\nV:Vocal clef=treble\nK:C\nZ4|\n",
+              "abc": "",
               "follow_input": true,
               "score": ""
             }

@@ -35,8 +35,9 @@ audio > YuE2 > Hum Composer
 ### A. 예제로 첫 음원 생성하기
 
 1. [예제 workflow](../../../examples/sheetsage_composition_workflow.json)를 ComfyUI에서 불러옵니다.
-2. **Load Checkpoint**에서 설치한 YuE2 체크포인트를 선택합니다. 첫 실행에서는 기본 스타일·가사를 사용하고 오디오 스위치 세 개를 모두 꺼 둡니다.
-3. 워크플로를 실행하고 **완성 오디오 미리보기**(`Preview Audio`)에서 결과를 듣습니다. 스타일과 가사는 예제의 **곡 스타일·구조**와 **전체 가사** 노드에서 바꿀 수 있습니다.
+2. **Load Checkpoint**에서 설치한 YuE2 체크포인트를 선택합니다. 첫 실행에서는 오디오 스위치 세 개를 모두 꺼 둡니다.
+3. **곡 스타일·구조** 노드에 스타일을, **전체 가사** 노드에 가사를 입력합니다.
+4. 워크플로를 실행하고 **완성 오디오 미리보기**(`Preview Audio`)에서 결과를 듣습니다.
 
 ### B. 예제에 허밍이나 오디오 파일 추가하기
 
@@ -60,7 +61,7 @@ audio > YuE2 > Hum Composer
 - **멜로디 분석** — ABC를 **YuE2 Hum Melody Analyze**에 붙여 넣고, 위와 같이 `summary`를 텍스트 미리보기에 연결합니다.
 - **구간 배치** — **YuE2 구간 멜로디 지정**에 멜로디 ABC와 적용할 구간을 입력합니다. **YuE2 구간 멜로디 모으기**에서 목록을 만들어 Composer의 `anchors`에 연결하고, 곡의 기본 악보는 `base_abc`에 연결합니다.
 - **악보 편집** — **YuE2 ABC Score Editor**에서 **ABC 직접 편집**을 펼친 뒤 ABC를 붙여 넣습니다.
-- **음원 생성** — [YuE2용 전체 ABC 예시](../../../examples/yue2_song.abc)처럼 곡 전체가 담긴 악보를 사용합니다. 예제의 모델·스타일·가사와 오디오 생성 연결을 활용하고, **YuE2 Generate Music**의 `abc`에 악보를 직접 입력하거나 Editor의 `edited_abc`를 연결합니다. 결과는 **Preview Audio**에서 듣습니다. **YuE2 ABC Validate**의 네이티브 곡 검사를 사용하면 `Vocal`·`Ins` 성부와 마디 길이 등의 호환성을 확인할 수 있습니다.
+- **음원 생성** — 곡 전체가 담긴 ABC 악보를 사용합니다. 예제의 모델·스타일·가사와 오디오 생성 연결을 활용하고, **YuE2 Generate Music**의 `abc`에 악보를 직접 입력하거나 Editor의 `edited_abc`를 연결합니다. 결과는 **Preview Audio**에서 듣습니다. **YuE2 ABC Validate**의 네이티브 곡 검사를 사용하면 `Vocal`·`Ins` 성부와 마디 길이 등의 호환성을 확인할 수 있습니다.
 
 ## 주요 기능
 
