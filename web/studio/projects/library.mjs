@@ -126,9 +126,12 @@ export function mountProjectLibrary(root, {
             addMenu(actions, file);
             counts.className = 'project-counts';
             loadRow.set(row, () => {
-                projectIndex.readSummary(file).then(info => {
-                    if (row.isConnected) contents(counts, info, sub);
+                const signal = projectIndex.signal;
+                if (!signal || signal.aborted) return;
+                projectIndex.readSummary(file, signal).then(info => {
+                    if (!signal.aborted && row.isConnected) contents(counts, info, sub);
                 }).catch(error => {
+                    if (signal.aborted || !row.isConnected) return;
                     counts.textContent = '—';
                     counts.title = error.message;
                 });
@@ -209,8 +212,8 @@ export function mountProjectLibrary(root, {
                         const graph = await operations.readVersion(versions.find(item => item.id === id));
                         if (select.value !== id) return;
                         const data = projectContents(graph);
-                        preview.textContent = tr(`허밍 ${data.hum} · 악보 ${data.abc} · 곡 ${data.wave ?? '—'}`,
-                            `Melodies ${data.hum} · Scores ${data.abc} · Songs ${data.wave ?? '—'}`);
+                        preview.textContent = tr(`허밍 ${data.hum} · 악보 ${data.abc} · 곡 ${data.songCount ?? '—'}`,
+                            `Melodies ${data.hum} · Scores ${data.abc} · Songs ${data.songCount ?? '—'}`);
                         for (const [key, title] of [['style',tr('스타일','Style')], ['lyrics',tr('가사','Lyrics')]]) {
                             const node = graph.nodes.find(item => role(item) === key);
                             const text = node?.widgets_values?.[0] ?? node?.widgets_values_named?.value;

@@ -58,6 +58,7 @@ export function projectContents(graph, path = '') {
     const studio = projectStudio(graph);
     const props = studio?.properties ?? {};
     const values = studio?.widgets_values;
+    const songFiles = Array.isArray(props.humcomposer_song_files) ? props.humcomposer_song_files : undefined;
     const legacyOffset = ['full','melody','off'].includes(values?.[2]) ? 1 : 0;
     const assetList = studio?.widgets_values_named?.section_assets ?? values?.[16 - legacyOffset];
     const melodies = listMelodies(melodyAssets(assetList), (role, name, index) => value(byRole.get(role), name, index),
@@ -77,6 +78,7 @@ export function projectContents(graph, path = '') {
         abc: Number(Boolean(score)) + Object.values(props.humcomposer_open_scores ?? {}).filter(tab => tab?.abc?.trim()).length
             + Object.values(props.humcomposer_transcripts ?? {}).filter(item => (typeof item === 'string' ? item : item?.abc)?.trim()).length,
         id: projectKey(graph, path), path, cover: props.humcomposer_album_cover,
-        songFiles: Array.isArray(props.humcomposer_song_files) ? props.humcomposer_song_files : [],
+        songFiles: songFiles ?? [],
+        songCount: songFiles && new Set(songFiles).size,
     };
 }

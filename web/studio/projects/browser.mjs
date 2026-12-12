@@ -24,38 +24,52 @@ const parallelSummaryReads = 4;
 
 export function createProjectIndex(read, report) {
     const details = new Map();
-    let files = [], indexedIds = new Set();
+    let files = [], indexedIds = new Set(), listSignal;
     const summaryKey = file => JSON.stringify([file.path, file.modified, file.size]);
 
-    function readSummary(file) {
+    async function readSummary(file, signal) {
+        signal.throwIfAborted();
         const key = summaryKey(file);
-        if (!details.has(key)) details.set(key, read(file.path).then(graph => projectContents(graph, file.path))
-            .catch(error => { details.delete(key); throw error; }));
-        return details.get(key);
+        const cached = details.get(key);
+        if (cached && !cached.signal?.aborted) return cached.promise;
+        const entry = { signal, promise: read(file.path, signal).then(graph => projectContents(graph, file.path)) };
+        details.set(key, entry);
+        try {
+            const summary = await entry.promise;
+            signal.throwIfAborted();
+            entry.signal = undefined;
+            return summary;
+        } catch (error) {
+            if (details.get(key) === entry) details.delete(key);
+            throw error;
+        }
     }
 
-    async function setFiles(entries) {
-        files = entries;
-        const keys = new Set(entries.map(summaryKey));
-        for (const key of details.keys()) if (!keys.has(key)) details.delete(key);
+    async function setFiles(entries, signal, current) {
         const records = new Array(entries.length);
         const pending = entries.entries();
         async function readNext() {
             for (const [index, file] of pending) {
-                try { records[index] = await readSummary(file); }
-                catch (error) { if (files === entries) report(file.name + ' · ' + error.message, true); }
-                if (files !== entries) return;
+                if (!current()) return;
+                try { records[index] = await readSummary(file, signal); }
+                catch (error) { if (current()) report(file.name + ' · ' + error.message, true); }
             }
         }
         await Promise.all(Array.from({ length: Math.min(entries.length, parallelSummaryReads) }, readNext));
+        if (!current()) return;
+        const keys = new Set(entries.map(summaryKey));
+        for (const key of details.keys()) if (!keys.has(key)) details.delete(key);
+        listSignal = signal;
+        files = entries;
         const summaries = records.filter(Boolean);
-        if (files === entries) indexedIds = new Set(summaries.map(record => record.id));
+        indexedIds = new Set(summaries.map(record => record.id));
         return summaries;
     }
 
     return {
         get files() { return files; },
         get ids() { return indexedIds; },
+        get signal() { return listSignal; },
         setFiles, readSummary,
         invalidate() { details.clear(); },
     };
@@ -113,7 +127,7 @@ export function mountProjectBrowser(shadow, node, {
         try {
             const entries = await listProjectFiles(api, projectFolders(), signal);
             if (!current()) return;
-            const records = await projectIndex.setFiles(entries);
+            const records = await projectIndex.setFiles(entries, signal, current);
             if (!current()) return;
             onIndexed(records, entries, signal);
             renderLists(lists, entries);
