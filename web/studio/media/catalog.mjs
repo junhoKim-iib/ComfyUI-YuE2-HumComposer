@@ -20,7 +20,10 @@ export function createSongCatalog(outputUrl) {
     }
 
     function replace(list) {
+        // An earlier scan can arrive before a new take is indexed. Once seen, it must stay in the catalog.
+        const confirmed = [...latest].filter(url => byUrl.has(url));
         index(list);
+        for (const url of confirmed) if (!byUrl.has(url)) latest.delete(url);
         loaded = true;
         // After a successful rescan the catalog determines which old outputs still exist.
         removed.clear();
