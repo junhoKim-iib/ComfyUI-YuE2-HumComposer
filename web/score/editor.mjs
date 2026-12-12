@@ -328,7 +328,7 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
     let keyboardLayout = '';
     let epoch = 0;
     let revision = 0;
-    let timer;
+    let previewTimer;
     let controller;
     let chain = Promise.resolve();
     let destroyed = false;
@@ -683,7 +683,7 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
     }
     function cancelPending() {
         stopAudio();
-        epoch++; revision++; clearTimeout(timer); controller?.abort();
+        epoch++; revision++; clearTimeout(previewTimer); controller?.abort();
         releaseKeyboard();
     }
     function enqueue(operation, after, { requiresEditMode = true, allowUnavailableScore = false } = {}) {
@@ -692,6 +692,8 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
             if (destroyed || currentEpoch !== epoch || (requiresEditMode && !editing) || (!allowUnavailableScore && !canEdit())) return;
             const action = operation();
             if (!action) return;
+            // A delayed ABC preview would abort this edit or replace its result.
+            clearTimeout(previewTimer);
             const ticket = ++revision;
             controller?.abort(); controller = new AbortController();
             showValidation('validating', msg('validation.checking'));
@@ -1122,7 +1124,7 @@ export function createScoreEditor({ initialAbc, request, onChange, followInput, 
     source.addEventListener('input', () => {
         cancelPending(); setFollowInput(false); commit(source.value);
         showValidation('validating', msg('validation.checking'));
-        timer = setTimeout(refresh, 180);
+        previewTimer = setTimeout(refresh, 180);
     });
     load.addEventListener('click', () => {
         if (!inputSource) return;
