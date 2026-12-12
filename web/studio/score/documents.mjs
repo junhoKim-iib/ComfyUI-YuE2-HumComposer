@@ -99,19 +99,22 @@ export function createScoreDocuments(node, {
         const composition = kind === 'composition';
         if (composition && !song.hasCompositionScore) throw Error(scoreAvailability(song));
         const key = (composition ? 'composition:' : 'recording:') + song.id;
+        let abc;
         if (!tabs.getTab(key)) {
             const endpoint = composition ? 'song-score' : 'song-transcription';
             const response = await api.fetchApi('/humcomposer/' + endpoint + '?' + new URLSearchParams({ id: song.id }), { signal, cache: 'no-store' });
             if (!response.ok) throw Error(tr('저장된 악보를 열 수 없습니다.','Could not open the saved score.'));
-            const abc = await response.text();
+            abc = await response.text();
             if (signal.aborted) return;
-            if (!tabs.getTab(key)) {
-                const name = (composition ? tr('작곡 악보','Composition') : tr('채보 악보','Transcription')) + ' · ' + songLabel(song);
-                makeTab(key, name);
-                loadFileTab(key, { name }, abc);
-            }
         }
-        if (await showPage('abc')) selectTab(key);
+        if (!await showPage('abc') || signal.aborted || getSignal() !== signal) return;
+        if (!tabs.getTab(key)) {
+            if (abc === undefined) return;
+            const name = (composition ? tr('작곡 악보','Composition') : tr('채보 악보','Transcription')) + ' · ' + songLabel(song);
+            makeTab(key, name);
+            loadFileTab(key, { name }, abc);
+        }
+        selectTab(key);
     }
 
     async function readScoreFile(item, signal) {

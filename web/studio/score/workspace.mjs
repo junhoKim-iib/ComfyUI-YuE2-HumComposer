@@ -34,7 +34,7 @@ export function mountScoreWorkspace(node, {
         onSelectionChange: () => scoreLibrary.refresh(), onTabsChanged: onScoreChange, onRemove: onTabRemoved,
         editScoreName: target => scoreDialogs.editScoreName(target),
         addFileMenu: studioFiles.addScoreMenu,
-        restoreMelody: transcripts.saveTranscript, onError: error => message(error, true),
+        restoreMelody: transcripts.restoreTranscript, onError: error => message(error, true),
         onArchived(result) {
             if (!result.path || !result.absolute_path) throw missingSavePath();
             rememberScore(result.path);

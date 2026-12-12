@@ -21,6 +21,12 @@ export function createTranscriptStore(node, { entries: getEntries, requestScore,
         node.graph?.change();
     }
 
+    function restoreTranscript(key, original) {
+        // Discard edits to the score, but keep any file renames or deletions made while the tab was open.
+        const current = cache.get(key) ?? node.properties.humcomposer_transcripts?.[key] ?? original;
+        saveTranscript(key, { ...original, savedPath: current.savedPath, sourceFile: current.sourceFile });
+    }
+
     function identifyMelodyRecords(entry) {
         const records = node.properties.humcomposer_transcripts ?? {};
         for (const key of new Set([entry.id, transcriptKey(entry)])) {
@@ -90,7 +96,7 @@ export function createTranscriptStore(node, { entries: getEntries, requestScore,
     }
 
     return {
-        transcriptFor, saveTranscript, loadBarCount, identifyMelodyRecords, linkedMelodyRecords, remove, clear,
+        transcriptFor, saveTranscript, restoreTranscript, loadBarCount, identifyMelodyRecords, linkedMelodyRecords, remove, clear,
         get: key => cache.get(key) ?? node.properties.humcomposer_transcripts?.[key],
         cachePreview: (key, value) => cache.set(key, value),
         values: () => cache.values(),
