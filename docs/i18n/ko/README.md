@@ -4,6 +4,38 @@
 
 HumComposer는 **멜로디 기반 음악 작곡**을 위한 ComfyUI 커스텀 노드 확장입니다. 마이크 녹음, 오디오 파일 또는 ABC 악보를 입력해 음악적 특징을 분석하고, 곡의 특정 구간에 멜로디를 반영한 후, 완성된 ABC 악보를 **ComfyUI의 네이티브 YuE2 음악 생성 워크플로**로 전달합니다.
 
+ComfyUI에서 작업 방식에 맞는 워크플로를 선택하세요.
+
+- **앱 모드(HumComposer Studio)** — [`yue2_studio_app.json`](../../../examples/yue2_studio_app.json)을 열어 프롬프트, 허밍, 악보를 한 프로젝트에서 관리하며 곡을 만듭니다.
+- **노드 그래프** — [`sheetsage_composition_workflow.json`](../../../examples/sheetsage_composition_workflow.json)을 열어 멜로디 배치와 샘플링을 노드별로 조정합니다.
+
+<table border="1" cellspacing="0" cellpadding="6">
+  <tr>
+    <td width="50%" align="center" valign="middle">
+      <a href="../../screenshots/humComposer-main.png"><img src="../../screenshots/humComposer-main.png" width="100%" alt="최근 프로젝트와 음원, 멜로디를 보여 주는 Studio 홈"></a>
+    </td>
+    <td width="50%" align="center" valign="middle">
+      <a href="../../screenshots/humComposer-humming.png"><img src="../../screenshots/humComposer-humming.png" width="100%" alt="허밍 녹음 파형과 채보된 멜로디"></a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><strong>홈</strong></td>
+    <td align="center"><strong>허밍</strong></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="middle">
+      <a href="../../screenshots/humComposer-score.png"><img src="../../screenshots/humComposer-score.png" width="100%" alt="악보의 인트로, 벌스, 코러스 섹션과 멜로디 라이브러리"></a>
+    </td>
+    <td width="50%" align="center" valign="middle">
+      <a href="../../screenshots/humComposer-score-piano.png"><img src="../../screenshots/humComposer-score-piano.png" width="100%" alt="오선보와 피아노 건반을 이용한 악보 편집"></a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><strong>섹션 보기</strong></td>
+    <td align="center"><strong>오선보 편집</strong></td>
+  </tr>
+</table>
+
 ## 요구 사항
 
 - 최신 **ComfyUI**. 네이티브 YuE2는 [ComfyUI v0.36.0 이상](https://docs.comfy.org/tutorials/audio/yue2/yue2)이 필요합니다.
@@ -31,6 +63,19 @@ audio > YuE2 > Hum Composer
 ```
 
 ## 빠른 시작
+
+### 앱 모드(HumComposer Studio)
+
+[`yue2_studio_app.json`](../../../examples/yue2_studio_app.json)을 ComfyUI 캔버스에 끌어다 놓고 **스튜디오 열기**를 누릅니다. **프롬프트**에서 곡의 스타일과 가사를 입력합니다.
+
+| 악보 작업 (선택) | 방법 |
+| --- | --- |
+| 허밍 채보 | **허밍**에서 녹음하거나 오디오를 가져온 뒤 **멜로디 채보** → **악보에서 열기**를 누릅니다. |
+| 프롬프트로 작곡 | **악보**에서 **빈 악보 만들기** → **만들기** → **악보 생성**을 누릅니다. 채보한 허밍을 **소스 멜로디**로 선택할 수도 있습니다. |
+| 악보 이어 쓰기 | **기존 ABC 열기**로 파일을 불러오거나 음표가 있는 악보를 선택합니다. **악보 이어 쓰기**를 누르면 뒷부분을 작곡해 새 탭에 엽니다. |
+| 구성과 음표 편집 | **섹션 보기**에서 벌스와 코러스를 추가하거나 순서를 바꿉니다. **오선 악보**나 **피아노 롤**에서 음표를 편집합니다. |
+
+**Generate** → **사용할 악보**에서 작업한 악보나 **없음 · 프롬프트만**을 선택한 뒤 **곡 생성**을 누릅니다.
 
 ### 노드 그래프
 

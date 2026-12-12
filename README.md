@@ -4,6 +4,38 @@
 
 HumComposer is a ComfyUI custom-node extension for **melody-guided music composition**. Use a microphone recording, an audio file, or an ABC score as input. HumComposer analyzes the melody, applies it to selected sections of a song, and sends the resulting ABC score to **ComfyUI's native YuE2 music generation workflow**.
 
+Choose a workflow based on how you want to work in ComfyUI.
+
+- **App Mode (HumComposer Studio)** — Use [`yue2_studio_app.json`](examples/yue2_studio_app.json) to write a song and save your prompt, recordings, and scores together as a project.
+- **Node graph** — Load [`sheetsage_composition_workflow.json`](examples/sheetsage_composition_workflow.json) to generate a song and fine-tune melody placement and sampling on the canvas.
+
+<table border="1" cellspacing="0" cellpadding="6">
+  <tr>
+    <td width="50%" align="center" valign="middle">
+      <a href="docs/screenshots/humComposer-main.png"><img src="docs/screenshots/humComposer-main.png" width="100%" alt="Studio home with recent projects, songs, and melodies"></a>
+    </td>
+    <td width="50%" align="center" valign="middle">
+      <a href="docs/screenshots/humComposer-humming.png"><img src="docs/screenshots/humComposer-humming.png" width="100%" alt="Humming waveform and transcribed melody"></a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><strong>Home</strong></td>
+    <td align="center"><strong>Humming</strong></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="middle">
+      <a href="docs/screenshots/humComposer-score.png"><img src="docs/screenshots/humComposer-score.png" width="100%" alt="Score sections and the melody library"></a>
+    </td>
+    <td width="50%" align="center" valign="middle">
+      <a href="docs/screenshots/humComposer-score-piano.png"><img src="docs/screenshots/humComposer-score-piano.png" width="100%" alt="Staff notation editor with an on-screen piano keyboard"></a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><strong>Section view</strong></td>
+    <td align="center"><strong>Staff score</strong></td>
+  </tr>
+</table>
+
 ## Requirements
 
 - An up-to-date **ComfyUI** installation. Native YuE2 requires [ComfyUI v0.36.0 or later](https://docs.comfy.org/tutorials/audio/yue2/yue2).
@@ -30,6 +62,19 @@ audio > YuE2 > Hum Composer
 ```
 
 ## Quick start
+
+### App Mode (HumComposer Studio)
+
+Drag [`yue2_studio_app.json`](examples/yue2_studio_app.json) onto the ComfyUI canvas and click **Open Studio**. Enter your style and lyrics in **Prompt**.
+
+| Score task (optional) | Steps |
+| --- | --- |
+| Transcribe a melody | In **Humming**, record a take or import audio. Click **Transcribe melody**, then **Open in Score**. |
+| Compose from a prompt | In **Score**, choose **New blank score** → **Create** → **Generate score**. You can also select a transcribed take as the **Source melody**. |
+| Continue a score | Choose **Open existing ABC** or select a score tab with notes. **Extend score** composes the next part and opens the result in a new tab. |
+| Arrange and edit | Add or reorder verses and choruses in **Section view**. Edit notes in **Staff score** or **Piano roll**. |
+
+In **Generate**, set **Source score** to your score or choose **None · Prompt only** to use just your style and lyrics. Click **Generate Music**.
 
 ### Node graph
 
